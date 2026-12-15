@@ -9,7 +9,7 @@ use mpesa.*
 fn client() -> Mpesa {
     Fetch.reset()
     Fetch.fake("*oauth*", Fetch.sequence().push({"access_token": "tok-1" as any, "expires_in": "3599"}, 200).push({"access_token": "tok-2" as any, "expires_in": "3599"}, 200))
-    let m = new Mpesa("key", "secret").setBusinessCode("174379").setPassKey("passkey").setSecurityCredential("CRED")
+    let m = new Mpesa("key", "secret").setStoreFile("tests/tokens/").clearTokenCache().setBusinessCode("174379").setPassKey("passkey").setSecurityCredential("CRED")
     m.getConfig().setResultUrl("https://shop.test/result").setQueueTimeoutUrl("https://shop.test/timeout")
     return m
 }
@@ -61,6 +61,33 @@ test "one token serves many requests, and a refused one is replaced once" {
     let tokens = 0
     for (r in Fetch.recorded()) { if (Str.contains(r.url, "oauth")) { tokens += 1 } }
     assertEq(tokens, 2)
+}
+
+test "the token is in a private file that everybody shares, fetched by one" {
+    let m = client()
+    let fetched = fn() -> int { let n = 0; for (r in Fetch.recorded()) { if (Str.contains(r.url, "oauth")) { n += 1 } } return n }
+    Fetch.fakeUsing("*oauth*", fn(_r: ClientRequest) -> ClientResponse { Time.sleepMs(100); return Fetch.reply({"access_token": "tok-1" as any, "expires_in": "3599"}, 200) })
+    Fetch.fake("*/stkpushquery/*", Fetch.response({"ResponseCode": "0" as any}, 200))
+    let threads: Array<Thread> = []
+    for (i in 0..8) { threads.push(Thread.spawn(fn() { new Mpesa("key", "secret").setStoreFile("tests/tokens/").setBusinessCode("1").setPassKey("p").stk().query("ws") })) }
+    for (t in threads) { t.join() }
+    assertEq("${fetched()} ${Fetch.recorded().size()}", "1 9")
+    let path = m.getResolvedStoreFilePath()
+    assertEq(Str.trim(Process.run("stat -c %a " + path).output), "600")
+    assertEq(Dir.list("tests/tokens").size(), 2)                           // (it and its lock: nothing left over)
+    // other credentials, other file; a newer token survives an older one's refusal
+    assert(new Mpesa("key", "other").setStoreFile("tests/tokens/").getResolvedStoreFilePath() != path)
+    new TokenManager(m.getConfig()).clearCache("tok-0")
+    assert(new File(path).exists())
+    new TokenManager(m.getConfig()).clearCache("tok-1")
+    assert(!new File(path).exists())
+    // an expired or broken file is as none; a folder that cannot be written stops nothing
+    new File(path).write("{\"token\":\"old\",\"expires_at\":1}")
+    assertEq(new TokenManager(m.getConfig()).getToken(), "tok-1")
+    new File(path).write("{oops")
+    assertEq(new TokenManager(m.getConfig()).getToken(), "tok-1")
+    assertEq(new TokenManager(m.getConfig().copy().setStoreFile("/proc/nowhere/")).getToken(), "tok-1")
+    Process.run("rm -rf tests/tokens")
 }
 
 test "refusals and silence are told apart" {
