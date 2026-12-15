@@ -29,12 +29,12 @@ namespace mpesa {
             let code = self.businessCode();
             // (the password is tied to the timestamp: both must be of the same moment)
             let timestamp = self.generateTimestamp();
-            let phone = Check.filled(self.phoneNumber, "Phone number");
+            let phone = MpesaCheck.filled(self.phoneNumber, "Phone number");
             return self.post({
                 "BusinessShortCode": code as any, "Password": self.generatePassword(timestamp), "Timestamp": timestamp,
-                "TransactionType": str(self.config.getTransactionType()), "Amount": Check.amount(self.amount),
+                "TransactionType": str(self.config.getTransactionType()), "Amount": MpesaCheck.amount(self.amount),
                 "PartyA": phone, "PartyB": self.config.getPartyB() == "" ? code : self.config.getPartyB(), "PhoneNumber": phone,
-                "CallBackURL": Check.filled(self.callbackUrl, "Callback URL"),
+                "CallBackURL": MpesaCheck.filled(self.callbackUrl, "Callback URL"),
                 "AccountReference": self.accountReference == "" ? "Account" : self.accountReference,
                 "TransactionDesc": self.transactionDesc == "" ? "Transaction" : self.transactionDesc
             }, "/mpesa/stkpush/v1/processrequest");
