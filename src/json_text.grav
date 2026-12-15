@@ -1,0 +1,17 @@
+// json_text.grav — reads fields of Daraja's answers, which come as strings or numbers.
+import "std"
+
+namespace mpesa {
+
+    class JsonText {
+        // A field as it is; null when absent.
+        static fn part(j: JsonValue, name: string) -> JsonValue { return j == null || !j.isObject() || !j.has(name) || j.get(name).isNull() ? null : j.get(name); }
+        static fn list(j: JsonValue) -> Array<JsonValue> { let none: Array<JsonValue> = []; return j == null || !j.isArray() ? none : j.asArray(); }
+        // A field as text, whether it came as a string or a number; "" when absent.
+        static fn of(j: JsonValue, name: string) -> string {
+            if (j == null || !j.isObject() || !j.has(name)) { return ""; }
+            let v = j.get(name);
+            return v.isNull() ? "" : (v.isString() ? v.asString() : v.toJson());
+        }
+    }
+}
