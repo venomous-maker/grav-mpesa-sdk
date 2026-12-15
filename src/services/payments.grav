@@ -1,6 +1,7 @@
 // payments.grav — money in: STK push, C2B, QR codes, Bonga points, and pulling
 // transactions whose callbacks were missed.
 import "std"
+import "../types.grav"
 import "../config.grav"
 import "../client.grav"
 
@@ -27,7 +28,7 @@ namespace mpesa {
             let at = self.stamp();
             return self.client.post("/mpesa/stkpush/v1/processrequest", {
                 "BusinessShortCode": self.shortCode() as any, "Password": self.password(at), "Timestamp": at,
-                "TransactionType": till == "" ? "CustomerPayBillOnline" : "CustomerBuyGoodsOnline",
+                "TransactionType": str(till == "" ? TransactionType.CustomerPayBillOnline : TransactionType.CustomerBuyGoodsOnline),
                 "Amount": Check.amount(shillings), "PartyA": msisdn, "PartyB": till == "" ? self.shortCode() : till, "PhoneNumber": msisdn,
                 "CallBackURL": Check.url(callbackUrl, "Callback URL"),
                 "AccountReference": Check.limit(Check.filled(reference, "Account reference"), 12),
@@ -46,30 +47,28 @@ namespace mpesa {
 
     class C2bService extends MpesaService {
         constructor(c: MpesaClient) { super(c) }
-        // `whenUnreachable`: "Completed" takes the money, "Cancelled" returns it, if validation does not answer.
-        fn registerUrls(confirmationUrl: string, validationUrl: string, whenUnreachable: string = "Completed") -> MpesaResponse {
+        // `whenUnreachable`: Completed takes the money, Cancelled returns it, if validation does not answer.
+        fn registerUrls(confirmationUrl: string, validationUrl: string, whenUnreachable: ResponseType = ResponseType.Completed) -> MpesaResponse {
             return self.client.post("/mpesa/c2b/v2/registerurl", {
-                "ShortCode": self.shortCode() as any, "ResponseType": whenUnreachable,
+                "ShortCode": self.shortCode() as any, "ResponseType": str(whenUnreachable),
                 "ConfirmationURL": Check.url(confirmationUrl, "Confirmation URL"), "ValidationURL": Check.url(validationUrl, "Validation URL")
             });
         }
         // Sandbox only.
-        fn simulate(phone: string, shillings: long, account: string, command: string = "CustomerPayBillOnline") -> MpesaResponse {
+        fn simulate(phone: string, shillings: long, account: string, type: TransactionType = TransactionType.CustomerPayBillOnline) -> MpesaResponse {
             return self.client.post("/mpesa/c2b/v1/simulate", {
-                "ShortCode": self.shortCode() as any, "CommandID": command, "Amount": Check.amount(shillings), "Msisdn": Check.msisdn(phone), "BillRefNumber": account
+                "ShortCode": self.shortCode() as any, "CommandID": str(type), "Amount": Check.amount(shillings), "Msisdn": Check.msisdn(phone), "BillRefNumber": account
             });
         }
     }
 
     class QrService extends MpesaService {
         constructor(c: MpesaClient) { super(c) }
-        // `kind`: BG buy goods, WA withdraw, PB paybill, SM send money, SB send to business.
         // The answer's QRCode is a base64 PNG.
-        fn generate(merchant: string, reference: string, shillings: long, kind: string = "PB", party: string = "", size: int = 300) -> MpesaResponse {
-            if (!Str.contains("|BG|WA|PB|SM|SB|", "|" + kind + "|")) { throw new MpesaArgumentException("Unknown QR code kind " + kind); }
+        fn generate(merchant: string, reference: string, shillings: long, kind: QrKind = QrKind.PB, party: string = "", size: int = 300) -> MpesaResponse {
             return self.client.post("/mpesa/qrcode/v1/generate", {
                 "MerchantName": Check.filled(merchant, "Merchant name") as any, "RefNo": Check.filled(reference, "Reference"),
-                "Amount": Check.amount(shillings), "TrxCode": kind, "CPI": self.shortCode(party), "Size": str(size)
+                "Amount": Check.amount(shillings), "TrxCode": str(kind), "CPI": self.shortCode(party), "Size": str(size)
             });
         }
     }
