@@ -21,7 +21,10 @@ let r = m.stk().push("0712345678", 100, "ORD-1", "Order 1", "https://shop.exampl
 if (r.accepted()) { save(r.checkoutRequestId()) }
 ```
 
-Phone numbers may be written any usual way; amounts are whole shillings.
+Phone numbers may be written any usual way; amounts are whole shillings. Daraja's fixed
+words are enums, so a misspelt one does not compile:
+`m.b2c().pay(phone, 500, "June", "", id, B2cCommand.SalaryPayment)`,
+`m.qr().generate("Shop", "ORD-1", 100, QrKind.BG)`.
 
 ## Taking money
 
