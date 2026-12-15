@@ -39,7 +39,7 @@ namespace mpesa {
         fn setTransactionId(id: string) -> MobileDataBundlesService { self.transactionId = id; return self; }
         // The one last sent: checkStatus() asks by it.
         fn getTransactionId() -> string { return self.sentTransactionId; }
-        fn setPaymentMode(mode: PaymentMode) -> MobileDataBundlesService { self.paymentMode = Codes.paymentMode(mode); return self; }
+        fn setPaymentMode(mode: PaymentMode) -> MobileDataBundlesService { self.paymentMode = MpesaCodes.paymentMode(mode); return self; }
         private fn generateTransactionId() -> string {
             let id = self.generateTimestamp();
             for (b in Crypto.randomBytes(8)) { id += str(b % 10); }
@@ -48,14 +48,14 @@ namespace mpesa {
 
         fn fetchOffers(phoneNumber: string = "") -> MobileDataBundlesService {
             if (phoneNumber != "") { self.setPhoneNumber(phoneNumber); }
-            return self.fetch("/v1/dynamic-offers/fetch", { "msisdn": Check.filled(self.phoneNumber, "Phone number") });
+            return self.fetch("/v1/dynamic-offers/fetch", { "msisdn": MpesaCheck.filled(self.phoneNumber, "Phone number") });
         }
         fn getOffers() -> Array<JsonValue> { return JsonText.list(self.response == null ? null : JsonText.part(self.response.part("lineItem"), "characteristicsValue")); }
         fn purchase() -> MobileDataBundlesService {
             let data: HashMap<string, any> = {
-                "offeringId": Check.filled(self.offeringId, "Offering ID") as any, "accountId": Check.filled(self.accountId, "Account ID"), "price": Check.filled(self.price, "Price"),
-                "resourceAmount": Check.filled(self.resourceAmount, "Resource amount"), "validity": Check.filled(self.validity, "Validity"),
-                "msisdn": Check.filled(self.phoneNumber, "Phone number"), "paymentMode": Check.filled(self.paymentMode, "Payment mode")
+                "offeringId": MpesaCheck.filled(self.offeringId, "Offering ID") as any, "accountId": MpesaCheck.filled(self.accountId, "Account ID"), "price": MpesaCheck.filled(self.price, "Price"),
+                "resourceAmount": MpesaCheck.filled(self.resourceAmount, "Resource amount"), "validity": MpesaCheck.filled(self.validity, "Validity"),
+                "msisdn": MpesaCheck.filled(self.phoneNumber, "Phone number"), "paymentMode": MpesaCheck.filled(self.paymentMode, "Payment mode")
             };
             self.sentTransactionId = self.transactionId == "" ? self.generateTransactionId() : self.transactionId;
             data.put("transactionId", self.sentTransactionId);
@@ -64,7 +64,7 @@ namespace mpesa {
         fn isPurchaseSuccessful() -> bool { return self.response != null && self.response.header("responseCode") == "200"; }
         fn checkStatus(transactionId: string = "", serviceAccountId: string = "0") -> MobileDataBundlesService {
             return self.fetch("/v2/bundles/get/status", {
-                "id": Check.filled(transactionId == "" ? self.sentTransactionId : transactionId, "Transaction ID"), "serviceAccountId": serviceAccountId
+                "id": MpesaCheck.filled(transactionId == "" ? self.sentTransactionId : transactionId, "Transaction ID"), "serviceAccountId": serviceAccountId
             });
         }
     }
