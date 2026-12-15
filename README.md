@@ -87,7 +87,7 @@ nothing was sent.
 ## Different from the PHP SDK
 
 - Certificates of the API are always verified; there is no `setVerifySsl`.
-- Access tokens are kept by a `TokenStore` (see below), not in a file.
+- `setStoreFile` also takes a folder, and a token that cannot be saved does not stop a payment.
 - Set values with the setters: `paymentRequest()`, `reverse()` and the like take no arguments.
 - Added: `setOriginatorConversationId` on `businessToCustomer()` (which then uses version 3 of
   the API) and `transactionStatus()`, `setAmount` on `reversal()`, `uncertain`, the callback
@@ -106,8 +106,18 @@ address secret, and treat a repeated callback as the same event.
 
 ## Access tokens
 
-A token is fetched once and kept until shortly before it expires, in memory. Give `Mpesa`
-a `TokenStore` (`read`, `write`, `forget`) to share it between processes.
+A token is kept in a file until a minute before it expires, so every process on the machine
+shares it and only one fetches it. The file is in the temporary folder unless you say
+otherwise, and only its owner can read it:
+
+```typescript
+mpesa.setStoreFile("storage/framework/")            // a folder: a file there for each pair of credentials
+mpesa.setStoreFile("/run/shop/mpesa.json")          // a file: for one pair of credentials only
+mpesa.getResolvedStoreFilePath()
+mpesa.clearTokenCache()
+```
+
+If the file cannot be written a token is fetched for each request; payments still go through.
 
 ## Tests
 
