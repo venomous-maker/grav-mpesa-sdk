@@ -30,11 +30,11 @@ words are enums, so a misspelt one does not compile:
 
 | Call | Does |
 |------|------|
-| `m.stk().push(phone, shillings, reference, description, callbackUrl)` | asks the customer for their PIN |
+| `m.stk().push(phone, amount, reference, description, callbackUrl)` | asks the customer for their PIN |
 | `m.stk().query(checkoutRequestId)` | what became of it |
 | `m.c2b().registerUrls(confirmation, validation)` | where paybill payments are reported |
-| `m.qr().generate(merchant, reference, shillings)` | a QR code to pay |
-| `m.bonga().redeem(phone, shillings, account)` | pay with Bonga points |
+| `m.qr().generate(merchant, reference, amount)` | a QR code to pay |
+| `m.bonga().redeem(phone, amount, account)` | pay with Bonga points |
 | `m.pull().query(from, to)` | payments a callback missed |
 
 The config says whether customers pay a paybill (the default) or a till:
