@@ -105,8 +105,8 @@ namespace mpesa {
             return -2;
         }
         private fn request() -> string {
-            let key = Check.filled(self.config.getConsumerKey(), "Consumer key");
-            let secret = Check.filled(self.config.getConsumerSecret(), "Consumer secret");
+            let key = MpesaCheck.filled(self.config.getConsumerKey(), "Consumer key");
+            let secret = MpesaCheck.filled(self.config.getConsumerSecret(), "Consumer secret");
             let res: ClientResponse = null;
             try {
                 res = Fetch.withBasicAuth(key, secret).acceptJson().timeoutSeconds(self.config.getTimeout())
