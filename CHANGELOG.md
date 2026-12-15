@@ -6,6 +6,13 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.7.1 (2026-12-15)
+
+### Fixed
+
+- The helpers `Codes` and `Check` are `MpesaCodes` and `MpesaCheck`: the old names hid
+  classes of the same name in the programs that use the SDK.
+
 ## 0.7.0 (2026-12-15)
 
 ### Breaking changes
