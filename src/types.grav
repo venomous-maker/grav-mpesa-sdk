@@ -1,5 +1,5 @@
 // types.grav — the words Daraja knows, as enums: a misspelt one does not compile.
-// Each value is spelt as Daraja spells it, for its name is what is sent.
+// Where a value's name is what is sent, it is spelt as Daraja spells it.
 import "std"
 
 namespace mpesa {
@@ -19,12 +19,18 @@ namespace mpesa {
     enum ResponseType { Completed, Cancelled }
 
     // PB paybill, BG buy goods, WA withdraw at an agent, SM send money, SB send to a business.
-    enum QrKind { PB, BG, WA, SM, SB }
+    enum TrxCode { PB, BG, WA, SM, SB }
 
     // Who a party is (Daraja's identifier types).
-    enum PartyType { Msisdn = 1, Till = 2, ShortCode = 4, Organization = 11 }
+    enum IdentifierType { Msisdn = 1, Till = 2, ShortCode = 4, Organization = 11 }
 
-    class PartyTypes {
-        static fn code(t: PartyType) -> string { return str(int(t)); }
+    enum IdType { National = 1, Military = 2, Passport = 5 }
+
+    enum PaymentMode { Airtime, Mpesa }
+
+    class Codes {
+        static fn identifier(t: IdentifierType) -> string { return str(int(t)); }
+        static fn idType(t: IdType) -> string { return "0" + str(int(t)); }
+        static fn paymentMode(m: PaymentMode) -> string { return m == PaymentMode.Airtime ? "airtime" : "m-pesa"; }
     }
 }
