@@ -31,10 +31,10 @@ namespace mpesa {
 
         fn push() -> B2bExpressCheckoutService {
             let data: HashMap<string, any> = {
-                "primaryShortCode": Check.filled(self.primaryShortCode, "Primary short code") as any,
+                "primaryShortCode": MpesaCheck.filled(self.primaryShortCode, "Primary short code") as any,
                 "receiverShortCode": self.receiverShortCode == "" ? self.businessCode() : self.receiverShortCode,
-                "amount": Check.amount(self.amount), "paymentRef": Check.filled(self.paymentRef, "Payment reference"),
-                "callbackUrl": Check.filled(self.callbackUrl, "Callback URL"), "partnerName": Check.filled(self.partnerName, "Partner name")
+                "amount": MpesaCheck.amount(self.amount), "paymentRef": MpesaCheck.filled(self.paymentRef, "Payment reference"),
+                "callbackUrl": MpesaCheck.filled(self.callbackUrl, "Callback URL"), "partnerName": MpesaCheck.filled(self.partnerName, "Partner name")
             };
             self.sentRequestRefId = self.requestRefId == "" ? self.generateUuid() : self.requestRefId;
             data.put("RequestRefID", self.sentRequestRefId);
