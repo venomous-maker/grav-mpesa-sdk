@@ -1,0 +1,32 @@
+// tax_remittance_service.grav — pays KRA for a payment registration number (PRN).
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "initiator_service.grav"
+
+namespace mpesa {
+
+    class TaxRemittanceService extends InitiatorService {
+        static readonly KRA_SHORTCODE: string = "572572"
+        private amount: long = 0
+        private partyB: string = TaxRemittanceService.KRA_SHORTCODE
+        private accountReference: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setAmount(amount: long) -> TaxRemittanceService { self.amount = amount; return self; }
+        fn setPartyB(partyB: string) -> TaxRemittanceService { self.partyB = partyB; return self; }
+        fn setAccountReference(prn: string) -> TaxRemittanceService { self.accountReference = prn; return self; }
+
+        fn remit() -> TaxRemittanceService {
+            let data = self.request(str(B2bCommand.PayTaxToKRA), "Initiator", "Tax remittance");
+            data.put("SenderIdentifierType", Codes.identifier(IdentifierType.ShortCode));
+            data.put("RecieverIdentifierType", Codes.identifier(IdentifierType.ShortCode));
+            data.put("Amount", Check.amount(self.amount));
+            data.put("PartyA", self.businessCode());
+            data.put("PartyB", self.partyB);
+            data.put("AccountReference", Check.filled(self.accountReference, "Account reference (KRA PRN)"));
+            return self.post(data, "/mpesa/b2b/v1/remittax");
+        }
+    }
+}
