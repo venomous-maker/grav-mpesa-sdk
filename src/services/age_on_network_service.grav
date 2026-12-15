@@ -16,7 +16,7 @@ namespace mpesa {
         fn setEndpoint(endpoint: string) -> AgeOnNetworkService { self.endpoint = "/" + Str.removePrefix(endpoint, "/"); return self; }
         fn check(phoneNumber: string = "") -> AgeOnNetworkService {
             if (phoneNumber != "") { self.setPhoneNumber(phoneNumber); }
-            return self.post({ "customerNumber": Check.filled(self.phoneNumber, "Phone number") as any }, self.endpoint);
+            return self.post({ "customerNumber": MpesaCheck.filled(self.phoneNumber, "Phone number") as any }, self.endpoint);
         }
         fn isSuccessful() -> bool { return self.response != null && self.response.text("responseCode") == "200"; }
         // As Safaricom wrote it: a date, or a message; "" when absent.
