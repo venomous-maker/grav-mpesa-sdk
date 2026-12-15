@@ -15,7 +15,7 @@ namespace mpesa {
         constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
 
         fn setPhoneNumber(phoneNumber: string) -> LipaNaBongaService { self.phoneNumber = self.cleanPhoneNumber(phoneNumber); return self; }
-        fn setAmount(amount: long) -> LipaNaBongaService { self.amount = Check.amount(amount); return self; }
+        fn setAmount(amount: long) -> LipaNaBongaService { self.amount = MpesaCheck.amount(amount); return self; }
         // Worked out from the amount otherwise.
         fn setPoints(points: long) -> LipaNaBongaService {
             if (points < 1) { throw new MpesaArgumentException("Points must be greater than 0"); }
@@ -38,7 +38,7 @@ namespace mpesa {
         }
         // The customer confirms on their phone.
         fn redeem() -> LipaNaBongaService {
-            let phone = Check.filled(self.phoneNumber, "Phone number");
+            let phone = MpesaCheck.filled(self.phoneNumber, "Phone number");
             if (self.amount == 0 && self.points == 0) { throw new MpesaArgumentException("Amount or points is required"); }
             // Whichever is missing is filled in; points round up, so that they cover the amount.
             let points = self.points > 0 ? self.points : Math.ceil(Float.round((self.amount as double) / self.conversionRate, 6)) as long;
@@ -46,7 +46,7 @@ namespace mpesa {
             let whole = worth as long;
             return self.post({
                 "msisdn": phone as any, "amount": (whole as double) == worth ? whole as any : worth as any, "bongaPoints": points, "conversionRate": self.conversionRate,
-                "shortCode": self.businessCode(), "accountNumber": Check.filled(self.accountNumber, "Account number")
+                "shortCode": self.businessCode(), "accountNumber": MpesaCheck.filled(self.accountNumber, "Account number")
             }, "/v1/lipa/na/bonga/redeem-paybill");
         }
         fn isSuccessful() -> bool { return self.response != null && self.response.header("responseCode") == "200"; }
