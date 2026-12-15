@@ -1,0 +1,31 @@
+// reversal_service.grav — sends a payment back to who made it.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "initiator_service.grav"
+
+namespace mpesa {
+
+    class ReversalService extends InitiatorService {
+        private transactionId: string = ""
+        private receiverIdentifierType: IdentifierType = IdentifierType.Organization
+        private amount: long = 0
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setTransactionId(transactionId: string) -> ReversalService { self.transactionId = transactionId; return self; }
+        fn setReceiverIdentifierType(type: IdentifierType) -> ReversalService { self.receiverIdentifierType = type; return self; }
+        // (not in the PHP SDK)
+        fn setAmount(amount: long) -> ReversalService { self.amount = amount; return self; }
+
+        fn reverse() -> ReversalService {
+            let data = self.request(str(InitiatorCommand.TransactionReversal));
+            data.put("TransactionID", Check.filled(self.transactionId, "Transaction ID"));
+            data.put("ReceiverParty", self.businessCode());
+            data.put("ReceiverIdentifierType", Codes.identifier(self.receiverIdentifierType));
+            data.put("Occassion", self.occasion);
+            if (self.amount > 0) { data.put("Amount", self.amount); }
+            return self.post(data, "/mpesa/reversal/v1/request");
+        }
+    }
+}
