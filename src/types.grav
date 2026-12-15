@@ -1,0 +1,30 @@
+// types.grav — the words Daraja knows, as enums: a misspelt one does not compile.
+// Each value is spelt as Daraja spells it, for its name is what is sent.
+import "std"
+
+namespace mpesa {
+
+    // How a customer pays: to a paybill, or to a till.
+    enum TransactionType { CustomerPayBillOnline, CustomerBuyGoodsOnline }
+
+    // Why a person is paid. (Salary and promotion payments read differently on their statement.)
+    enum B2cCommand { BusinessPayment, SalaryPayment, PromotionPayment }
+
+    enum B2bCommand { BusinessPayBill, BusinessBuyGoods, BusinessPayToBulk, PayTaxToKRA }
+
+    // What else an initiator asks for.
+    enum InitiatorCommand { BusinessPayToPochi, TransactionReversal, TransactionStatusQuery, AccountBalance }
+
+    // What becomes of a paybill payment when the validation address does not answer.
+    enum ResponseType { Completed, Cancelled }
+
+    // PB paybill, BG buy goods, WA withdraw at an agent, SM send money, SB send to a business.
+    enum QrKind { PB, BG, WA, SM, SB }
+
+    // Who a party is (Daraja's identifier types).
+    enum PartyType { Msisdn = 1, Till = 2, ShortCode = 4, Organization = 11 }
+
+    class PartyTypes {
+        static fn code(t: PartyType) -> string { return str(int(t)); }
+    }
+}
