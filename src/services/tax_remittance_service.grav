@@ -20,12 +20,12 @@ namespace mpesa {
 
         fn remit() -> TaxRemittanceService {
             let data = self.request(str(B2bCommand.PayTaxToKRA), "Initiator", "Tax remittance");
-            data.put("SenderIdentifierType", Codes.identifier(IdentifierType.ShortCode));
-            data.put("RecieverIdentifierType", Codes.identifier(IdentifierType.ShortCode));
-            data.put("Amount", Check.amount(self.amount));
+            data.put("SenderIdentifierType", MpesaCodes.identifier(IdentifierType.ShortCode));
+            data.put("RecieverIdentifierType", MpesaCodes.identifier(IdentifierType.ShortCode));
+            data.put("Amount", MpesaCheck.amount(self.amount));
             data.put("PartyA", self.businessCode());
             data.put("PartyB", self.partyB);
-            data.put("AccountReference", Check.filled(self.accountReference, "Account reference (KRA PRN)"));
+            data.put("AccountReference", MpesaCheck.filled(self.accountReference, "Account reference (KRA PRN)"));
             return self.post(data, "/mpesa/b2b/v1/remittax");
         }
     }
