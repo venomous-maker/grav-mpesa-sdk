@@ -126,3 +126,20 @@ test "Daraja's words are sent as it spells them" {
     m.c2b().registerUrls("https://shop.test/c", "https://shop.test/v", ResponseType.Cancelled)
     assertEq(last("ResponseType"), "Cancelled")
 }
+
+test "the config says whether a paybill or a till is paid" {
+    Fetch.reset()
+    Fetch.fake("*oauth*", Fetch.response({"access_token": "T" as any, "expires_in": "3599"}, 200))
+    Fetch.fake("*/mpesa/*", Fetch.response({"ResponseCode": "0" as any}, 200))
+    let c = new MpesaConfig("k", "s").withShortCode("600100", "pk")
+    assertEq(c.transactionType, TransactionType.CustomerPayBillOnline)
+    let m = new Mpesa(c.withTill("5555"))
+    m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk")
+    let q = last()
+    assertEq("${q.field("TransactionType")} ${q.field("PartyB")} ${q.field("BusinessShortCode")}", "CustomerBuyGoodsOnline 5555 600100")
+    m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk", "7777")
+    assertEq(last().field("PartyB"), "7777")
+    let refused = false
+    try { c.withTill(" ") } catch (e: MpesaArgumentException) { refused = true }
+    assert(refused)
+}
