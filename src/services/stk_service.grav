@@ -1,0 +1,56 @@
+// stk_service.grav — asks a customer to approve a payment on their phone.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "base_service.grav"
+
+namespace mpesa {
+
+    class StkService extends BaseService {
+        private amount: long = 0
+        private phoneNumber: string = ""
+        private callbackUrl: string = ""
+        private accountReference: string = ""
+        private transactionDesc: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        // For this push only; the config's otherwise.
+        fn setTransactionType(type: TransactionType) -> StkService { self.config.setTransactionType(type); return self; }
+        fn setAmount(amount: long) -> StkService { self.amount = amount; return self; }
+        fn setPhoneNumber(phoneNumber: string) -> StkService { self.phoneNumber = self.cleanPhoneNumber(phoneNumber); return self; }
+        // The till, for Buy Goods. For this push only; the config's otherwise.
+        fn setPartyB(partyB: string) -> StkService { self.config.setPartyB(partyB); return self; }
+        fn setCallbackUrl(url: string) -> StkService { self.callbackUrl = url; return self; }
+        fn setAccountReference(reference: string) -> StkService { self.accountReference = reference; return self; }
+        fn setTransactionDesc(description: string) -> StkService { self.transactionDesc = description; return self; }
+
+        fn push() -> StkService {
+            let code = self.businessCode();
+            // (the password is tied to the timestamp: both must be of the same moment)
+            let timestamp = self.generateTimestamp();
+            let phone = Check.filled(self.phoneNumber, "Phone number");
+            return self.post({
+                "BusinessShortCode": code as any, "Password": self.generatePassword(timestamp), "Timestamp": timestamp,
+                "TransactionType": str(self.config.getTransactionType()), "Amount": Check.amount(self.amount),
+                "PartyA": phone, "PartyB": self.config.getPartyB() == "" ? code : self.config.getPartyB(), "PhoneNumber": phone,
+                "CallBackURL": Check.filled(self.callbackUrl, "Callback URL"),
+                "AccountReference": self.accountReference == "" ? "Account" : self.accountReference,
+                "TransactionDesc": self.transactionDesc == "" ? "Transaction" : self.transactionDesc
+            }, "/mpesa/stkpush/v1/processrequest");
+        }
+        fn getCheckoutRequestId() -> string {
+            let id = self.response == null ? "" : self.response.checkoutRequestId();
+            if (id == "") { throw new MpesaException("No STK push response available"); }
+            return id;
+        }
+        // What became of a push: ResultCode 0 paid, 1032 cancelled, 1037 no answer, …
+        fn query(checkoutRequestId: string = "") -> StkService {
+            let id = checkoutRequestId == "" ? self.getCheckoutRequestId() : checkoutRequestId;
+            let timestamp = self.generateTimestamp();
+            return self.post({
+                "BusinessShortCode": self.businessCode() as any, "Password": self.generatePassword(timestamp), "Timestamp": timestamp, "CheckoutRequestID": id
+            }, "/mpesa/stkpushquery/v1/query");
+        }
+    }
+}
