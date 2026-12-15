@@ -1,0 +1,32 @@
+// mpesa.grav — the way in:
+//
+//     let m = new Mpesa(new MpesaConfig(key, secret).withShortCode("174379", passkey))
+//     let r = m.stk().push("0712345678", 100, "ORD-1", "Order", "https://shop.example/stk")
+//     r.checkoutRequestId()
+import "std"
+import "config.grav"
+import "client.grav"
+import "services/payments.grav"
+import "services/business.grav"
+import "services/customer.grav"
+import "services/iot.grav"
+
+namespace mpesa {
+
+    class Mpesa {
+        public client: MpesaClient
+        constructor(config: MpesaConfig, tokens: TokenStore = null) { self.client = new MpesaClient(config, tokens) }
+        fn stk() -> StkService { return new StkService(self.client); }
+        fn c2b() -> C2bService { return new C2bService(self.client); }
+        fn qr() -> QrService { return new QrService(self.client); }
+        fn bonga() -> BongaService { return new BongaService(self.client); }
+        fn pull() -> PullService { return new PullService(self.client); }
+        fn b2c() -> B2cService { return new B2cService(self.client); }
+        fn b2b() -> B2bService { return new B2bService(self.client); }
+        fn reversal() -> ReversalService { return new ReversalService(self.client); }
+        fn query() -> QueryService { return new QueryService(self.client); }
+        fn customer() -> CustomerService { return new CustomerService(self.client); }
+        fn bundles() -> BundleService { return new BundleService(self.client); }
+        fn iot(vpnGroup: string, username: string) -> IotService { return new IotService(self.client, vpnGroup, username); }
+    }
+}
