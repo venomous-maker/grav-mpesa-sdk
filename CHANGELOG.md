@@ -6,6 +6,25 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.6.0 (2026-12-15)
+
+### Breaking changes
+
+- The SDK is now a translation of `kemboielvis/mpesa-sdk-php` rather than an API of its
+  own: the same services (`businessToCustomer()`, `lipaNaBonga()`, …), setters and calls.
+  See the README for the list, and for what still differs.
+
+### Fixed
+
+- Bonga: points are sent as `bongaPoints`, and success is read from the answer's header.
+  A redemption that worked looked refused.
+- Data bundles: offers and status are asked with GET.
+
+### Added
+
+- `saveQrCode`, `getCustomerName`, `isMatch`, `getOffers`, `getSims` and the other readers
+  of answers.
+
 ## 0.5.0 (2026-12-15)
 
 ### Breaking changes
