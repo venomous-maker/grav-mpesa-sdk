@@ -78,12 +78,13 @@ namespace mpesa {
             if (v == "") { throw new MpesaArgumentException(what + " is required"); }
             return v;
         }
-        static fn amount(shillings: long, min: long = 1, max: long = 0) -> long {
-            if (shillings < min || (max > 0 && shillings > max)) {
+        // Daraja takes whole shillings only.
+        static fn amount(amount: long, min: long = 1, max: long = 0) -> long {
+            if (amount < min || (max > 0 && amount > max)) {
                 throw new MpesaArgumentException(max > 0 ? "The amount must be from ${min} to ${max} shillings"
                                                  : "The amount must be at least ${min} shilling(s)");
             }
-            return shillings;
+            return amount;
         }
         static fn url(value: string, what: string) -> string {
             let v = Check.filled(value, what);
