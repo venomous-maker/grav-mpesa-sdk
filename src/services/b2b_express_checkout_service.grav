@@ -1,0 +1,44 @@
+// b2b_express_checkout_service.grav — asks a merchant to approve paying your till (USSD push).
+import "std"
+import "../config.grav"
+import "../client.grav"
+import "base_service.grav"
+
+namespace mpesa {
+
+    class B2bExpressCheckoutService extends BaseService {
+        private primaryShortCode: string = ""
+        private receiverShortCode: string = ""
+        private amount: long = 0
+        private paymentRef: string = ""
+        private callbackUrl: string = ""
+        private partnerName: string = ""
+        private requestRefId: string = ""
+        private sentRequestRefId: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        // Who pays.
+        fn setPrimaryShortCode(shortCode: string) -> B2bExpressCheckoutService { self.primaryShortCode = shortCode; return self; }
+        // Who is paid; the business code otherwise.
+        fn setReceiverShortCode(shortCode: string) -> B2bExpressCheckoutService { self.receiverShortCode = shortCode; return self; }
+        fn setAmount(amount: long) -> B2bExpressCheckoutService { self.amount = amount; return self; }
+        fn setPaymentRef(reference: string) -> B2bExpressCheckoutService { self.paymentRef = reference; return self; }
+        fn setCallbackUrl(url: string) -> B2bExpressCheckoutService { self.callbackUrl = url; return self; }
+        fn setPartnerName(name: string) -> B2bExpressCheckoutService { self.partnerName = name; return self; }
+        fn setRequestRefId(id: string) -> B2bExpressCheckoutService { self.requestRefId = id; return self; }
+        // The one last sent: the callback carries it.
+        fn getRequestRefId() -> string { return self.sentRequestRefId; }
+
+        fn push() -> B2bExpressCheckoutService {
+            let data: HashMap<string, any> = {
+                "primaryShortCode": Check.filled(self.primaryShortCode, "Primary short code") as any,
+                "receiverShortCode": self.receiverShortCode == "" ? self.businessCode() : self.receiverShortCode,
+                "amount": Check.amount(self.amount), "paymentRef": Check.filled(self.paymentRef, "Payment reference"),
+                "callbackUrl": Check.filled(self.callbackUrl, "Callback URL"), "partnerName": Check.filled(self.partnerName, "Partner name")
+            };
+            self.sentRequestRefId = self.requestRefId == "" ? self.generateUuid() : self.requestRefId;
+            data.put("RequestRefID", self.sentRequestRefId);
+            return self.post(data, "/v1/ussdpush/get-msisdn");
+        }
+    }
+}
