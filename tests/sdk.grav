@@ -1,0 +1,100 @@
+// grav test tests/sdk.grav — against faked answers; nothing reaches Safaricom.
+import "std"
+import "apogee-http-client"
+import "../src/lib.grav"
+use apogee.*
+use mpesa.*
+
+fn client() -> Mpesa {
+    Fetch.reset()
+    Fetch.preventStrayRequests()
+    Fetch.fake("*/oauth/v1/generate*", Fetch.response({"access_token": "tok-1" as any, "expires_in": "3599"}, 200))
+    return new Mpesa(new MpesaConfig("key", "secret").withShortCode("174379", "passkey").withCredential("api", "CRED").withResultUrls("https://shop.test/result", "https://shop.test/timeout"))
+}
+fn last() -> ClientRequest { let r = Fetch.recorded(); return r[r.size() - 1] }
+
+test "an STK push is signed and its answer read" {
+    let m = client()
+    Fetch.fake("*/stkpush/*", Fetch.response({"ResponseCode": "0" as any, "CheckoutRequestID": "ws_1", "MerchantRequestID": "m1"}, 200))
+    let r = m.stk().push("0712 345 678", 100, "ORD-123456789012", "Order", "https://shop.test/stk")
+    assert(r.accepted())
+    assertEq(r.checkoutRequestId(), "ws_1")
+    let q = last()
+    assertEq(q.field("PhoneNumber"), "254712345678")
+    assertEq(q.field("AccountReference"), "ORD-12345678")
+    assertEq(q.field("TransactionType"), "CustomerPayBillOnline")
+    assertEq(Base64.decode(q.field("Password")), "174379passkey" + q.field("Timestamp"))
+    assertEq(q.header("Authorization"), "Bearer tok-1")
+}
+
+test "one token serves many requests, and a refused one is replaced once" {
+    let m = client()
+    Fetch.fake("*/stkpushquery/*", Fetch.sequence().push({"ResponseCode": "0" as any}, 200).push({"errorCode": "404.001.03" as any, "errorMessage": "Invalid Access Token"}, 401).push({"ResponseCode": "0" as any}, 200))
+    m.stk().query("ws_1")
+    m.stk().query("ws_1")
+    let tokens = 0
+    for (r in Fetch.recorded()) { if (Str.contains(r.url, "oauth")) { tokens += 1 } }
+    assertEq(tokens, 2)
+}
+
+test "refusals and silence are told apart" {
+    let m = client()
+    Fetch.fake("*/b2c/*", Fetch.sequence().push({"errorCode": "400.002.02" as any, "errorMessage": "Bad Request - Invalid Amount"}, 400).push("gateway timeout", 504))
+    let seen: Array<bool> = []
+    for (i in 0..2) { try { m.b2c().pay("0712345678", 100) } catch (e: MpesaException) { seen.push(e.uncertain) } }
+    assertEq(seen.size(), 2)
+    assert(!seen[0])
+    assert(seen[1])
+}
+
+test "a payout carries the initiator and where its result goes" {
+    let m = client()
+    Fetch.fake("*/b2c/*", Fetch.response({"ResponseCode": "0" as any, "ConversationID": "c1"}, 200))
+    m.b2c().pay("0712345678", 500, "Payout", "Week 1", "PO-1")
+    let q = last()
+    assertEq(q.field("OriginatorConversationID"), "PO-1")
+    assertEq(q.field("SecurityCredential"), "CRED")
+    assertEq(q.field("QueueTimeOutURL"), "https://shop.test/timeout")
+    assertEq(q.field("Amount"), "500")
+}
+
+test "bad arguments never leave" {
+    let m = client()
+    let refused = 0
+    try { m.stk().push("020 222 2222", 100, "A", "", "https://x.test") } catch (e: MpesaArgumentException) { refused += 1 }
+    try { m.b2c().pay("0712345678", 5) } catch (e: MpesaArgumentException) { refused += 1 }
+    try { m.b2b().payBill("888880", 10, "12345678901234") } catch (e: MpesaArgumentException) { refused += 1 }
+    assertEq(refused, 3)
+    assertEq(Fetch.recorded().size(), 0)
+}
+
+test "the security credential decrypts with the certificate's key" {
+    // (a key pair of its own each run)
+    let keys = Process.run("openssl req -x509 -newkey rsa:2048 -nodes -keyout tests/test-key.pem -out tests/test-cert.pem -days 1 -subj /CN=grav-mpesa-sdk-test 2>&1")
+    assert(keys.ok(), keys.output)
+    let cert = new File("tests/test-cert.pem").read()
+    let c = SecurityCredential.make("Safaricom999!*!", cert)
+    assert(c != SecurityCredential.make("Safaricom999!*!", cert))          // (random padding)
+    new File("tests/cred.b64").write(c)
+    let sh = Process.run("base64 -d tests/cred.b64 | openssl pkeyutl -decrypt -inkey tests/test-key.pem; rm -f tests/cred.b64 tests/test-key.pem tests/test-cert.pem")
+    assertEq(Str.trim(sh.output), "Safaricom999!*!")
+}
+
+test "callbacks" {
+    let s = StkCallback.parse(Json.parse("{\"Body\":{\"stkCallback\":{\"MerchantRequestID\":\"m\",\"CheckoutRequestID\":\"ws\",\"ResultCode\":0,\"ResultDesc\":\"ok\",\"CallbackMetadata\":{\"Item\":[{\"Name\":\"Amount\",\"Value\":100.00},{\"Name\":\"MpesaReceiptNumber\",\"Value\":\"QK1\"},{\"Name\":\"Balance\"},{\"Name\":\"PhoneNumber\",\"Value\":254712345678}]}}}}"))
+    assert(s.paid())
+    assertEq(s.receipt, "QK1")
+    assertEq(s.phone, "254712345678")
+    assert(StkCallback.parse(Json.parse("{}")) == null)
+    let c = C2bCallback.parse(Json.parse("{\"TransID\":\"T1\",\"TransAmount\":\"250.00\",\"BillRefNumber\":\" ord-9 \",\"FirstName\":\"JANE\"}"))
+    assertEq(c.account, "ORD-9")
+    assertEq(c.payer, "JANE")
+    let r = ResultCallback.parse(Json.parse("{\"Result\":{\"ResultCode\":0,\"OriginatorConversationID\":\"PO-1\",\"TransactionID\":\"X1\",\"ResultParameters\":{\"ResultParameter\":{\"Key\":\"AccountBalance\",\"Value\":\"Working Account|KES|700.00|650.00|50.00|0.00&Utility Account|KES|1.00|1.00|0.00|0.00\"}}}}"))
+    assert(r.successful())
+    assertEq(r.balances().size(), 2)
+    assertEq(r.balances()[0].available, "650.00")
+}
+
+test "points are rounded up" {
+    assertEq(client().bonga().pointsFor(50), 250)
+}
