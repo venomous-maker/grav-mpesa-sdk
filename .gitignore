@@ -1,0 +1,4 @@
+# test binaries, and the key pair the tests make
+/tests/*
+!/tests/*.grav
+*.gen.c
