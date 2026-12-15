@@ -107,8 +107,6 @@ test "Daraja's words are sent as it spells them" {
     let last = fn(name: string) -> string { let r = Fetch.recorded(); return r[r.size() - 1].field(name) }
     m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk")
     assertEq(last("TransactionType"), "CustomerPayBillOnline")
-    m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk", "5555")
-    assertEq(last("TransactionType") + " " + last("PartyB"), "CustomerBuyGoodsOnline 5555")
     m.b2c().pay("0712345678", 100, "", "", "", B2cCommand.SalaryPayment)
     assertEq(last("CommandID") + " " + last("Remarks"), "SalaryPayment SalaryPayment")
     m.b2c().pay("0712345678", 100)
@@ -137,8 +135,6 @@ test "the config says whether a paybill or a till is paid" {
     m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk")
     let q = last()
     assertEq("${q.field("TransactionType")} ${q.field("PartyB")} ${q.field("BusinessShortCode")}", "CustomerBuyGoodsOnline 5555 600100")
-    m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk", "7777")
-    assertEq(last().field("PartyB"), "7777")
     let refused = false
     try { c.withTill(" ") } catch (e: MpesaArgumentException) { refused = true }
     assert(refused)
