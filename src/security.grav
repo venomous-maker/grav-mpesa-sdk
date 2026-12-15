@@ -1,0 +1,115 @@
+// security.grav — the SecurityCredential: an initiator's password encrypted with
+// Safaricom's certificate (RSA, PKCS #1 v1.5), as Daraja wants it.
+import "std"
+import "config.grav"
+
+namespace mpesa {
+
+    // One element of a DER document: where its content starts and ends.
+    class DerElement {
+        public tag: int
+        public from: int
+        public to: int
+        constructor(tag: int, from: int, to: int) { self.tag = tag; self.from = from; self.to = to; }
+    }
+
+    class DerReader {
+        private der: Bytes
+        constructor(der: Bytes) { self.der = der }
+        fn at(pos: int) -> DerElement {
+            let d = self.der;
+            if (pos < 0 || pos + 2 > d.size()) { throw new MpesaArgumentException("The certificate is cut short"); }
+            let len = d.get(pos + 1);
+            let start = pos + 2;
+            if (len >= 128) {
+                let n = len - 128;
+                if (n < 1 || n > 3 || start + n > d.size()) { throw new MpesaArgumentException("The certificate cannot be read"); }
+                len = 0;
+                for (i in 0..n) { len = len * 256 + d.get(start + i); }
+                start += n;
+            }
+            if (start + len > d.size()) { throw new MpesaArgumentException("The certificate is cut short"); }
+            return new DerElement(d.get(pos), start, start + len);
+        }
+        fn children(e: DerElement) -> Array<DerElement> {
+            let out: Array<DerElement> = [];
+            let pos = e.from;
+            while (pos < e.to) {
+                let c = self.at(pos);
+                out.push(c);
+                pos = c.to;
+            }
+            return out;
+        }
+        fn slice(e: DerElement) -> Bytes { return self.der.slice(e.from, e.to); }
+    }
+
+    class RsaPublicKey {
+        public modulus: BigInt
+        public exponent: BigInt
+        public size: int                          // in bytes
+        constructor(n: BigInt, e: BigInt) {
+            self.modulus = n; self.exponent = e; self.size = (n.bitLength() + 7) / 8;
+        }
+
+        // From PEM: a certificate ("CERTIFICATE") or a public key ("PUBLIC KEY").
+        static fn fromPem(pem: string) -> RsaPublicKey {
+            let isCert = Str.contains(pem, "BEGIN CERTIFICATE");
+            if (!isCert && !Str.contains(pem, "BEGIN PUBLIC KEY")) {
+                throw new MpesaArgumentException("Give Safaricom's certificate as PEM text");
+            }
+            let b64 = new StringBuilder();
+            let inside = false;
+            for (line in Str.lines(pem)) {
+                let l = Str.trim(line);
+                if (Str.startsWith(l, "-----BEGIN")) { inside = true; }
+                else if (Str.startsWith(l, "-----END")) { break; }
+                else if (inside) { b64.append(l); }
+            }
+            let r = new DerReader(Base64.decodeBytes(b64.toString()));
+            let spki = r.at(0);
+            if (isCert) {
+                let tbs = r.children(r.children(spki)[0]);
+                let i = tbs[0].tag == 0xA0 ? 6 : 5;          // (the version comes first, when given)
+                if (tbs.size() <= i) { throw new MpesaArgumentException("The certificate cannot be read"); }
+                spki = tbs[i];
+            }
+            let parts = r.children(spki);
+            if (parts.size() < 2 || parts[1].tag != 3) { throw new MpesaArgumentException("The certificate has no RSA key"); }
+            let key = r.children(r.at(parts[1].from + 1));   // (past the bit string's unused-bits byte)
+            if (key.size() < 2) { throw new MpesaArgumentException("The certificate has no RSA key"); }
+            return new RsaPublicKey(BigInt.parse(r.slice(key[0]).toHex(), 16), BigInt.parse(r.slice(key[1]).toHex(), 16));
+        }
+
+        // PKCS #1 v1.5: 00 02 (random, no zeros) 00 message.
+        fn encrypt(message: Bytes) -> Bytes {
+            let pad = self.size - message.size() - 3;
+            if (pad < 8) { throw new MpesaArgumentException("The password is too long for this certificate"); }
+            let block = new Bytes();
+            block.appendByte(0); block.appendByte(2);
+            while (pad > 0) {
+                for (b in Crypto.randomBytes(pad)) { if (b != 0) { block.appendByte(b); pad -= 1; } }
+            }
+            block.appendByte(0);
+            block.append(message);
+            let hex = BigInt.parse(block.toHex(), 16).modPow(self.exponent, self.modulus).toHex();
+            while (Str.length(hex) < self.size * 2) { hex = "0" + hex; }
+            return Bytes.fromHex(hex);
+        }
+    }
+
+    class SecurityCredential {
+        static fn make(password: string, certificatePem: string) -> string {
+            return Base64.encodeBytes(RsaPublicKey.fromPem(certificatePem).encrypt(
+                Bytes.fromString(Check.filled(password, "Initiator password"))));
+        }
+        // What a request sends: the credential given, or the password encrypted afresh.
+        static fn of(c: MpesaConfig) -> string {
+            if (c.securityCredential != "") { return c.securityCredential; }
+            if (c.initiatorPassword == "" || c.certificate == "") {
+                throw new MpesaArgumentException("Set a security credential, or the initiator password and Safaricom's certificate");
+            }
+            return SecurityCredential.make(c.initiatorPassword, c.certificate);
+        }
+    }
+}
