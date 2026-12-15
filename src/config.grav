@@ -2,6 +2,7 @@
 // throws, and the checks its services share.
 import "std"
 import "types.grav"
+import "security.grav"
 
 namespace mpesa {
 
@@ -25,53 +26,98 @@ namespace mpesa {
     }
 
     class MpesaConfig {
-        public consumerKey: string
-        public consumerSecret: string
-        public baseUrl: string
-        public shortCode: string = ""
-        public passkey: string = ""
-        // How customers pay this account: to its paybill, or to `till` (Buy Goods).
-        public transactionType: TransactionType = TransactionType.CustomerPayBillOnline
-        public till: string = ""
-        // Who sends money out: the initiator's name and its credential, already encrypted...
-        public initiator: string = ""
-        public securityCredential: string = ""
-        // ...or its password, encrypted with this certificate (PEM text).
-        public initiatorPassword: string = ""
-        public certificate: string = ""
-        // Where the outcome of B2C, B2B, reversals, balance and status queries is posted.
-        public resultUrl: string = ""
-        public timeoutUrl: string = ""
-        public requestTimeoutMs: int = 30000
+        private consumerKey: string
+        private consumerSecret: string
+        private environment: string
+        private baseUrl: string
+        private businessCode: string = ""
+        private passKey: string = ""
+        private transactionType: TransactionType = TransactionType.CustomerPayBillOnline
+        private partyB: string = ""
+        private securityCredential: string = ""
+        private certificate: string = ""
+        private queueTimeoutUrl: string = ""
+        private resultUrl: string = ""
+        private timeout: int = 60
 
-        constructor(consumerKey: string, consumerSecret: string, live: bool = false) {
+        // `environment`: sandbox or live.
+        constructor(consumerKey: string = "", consumerSecret: string = "", environment: string = "sandbox") {
             self.consumerKey = consumerKey;
             self.consumerSecret = consumerSecret;
-            self.baseUrl = live ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
+            self.environment = Str.lower(environment);
+            self.baseUrl = self.environment == "live" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
         }
-        fn withShortCode(code: string, passkey: string = "") -> MpesaConfig {
-            self.shortCode = code; self.passkey = passkey; return self;
+        // Each service has its own, so what one request sets does not reach the next.
+        fn copy() -> MpesaConfig { return self.withCredentials(self.consumerKey, self.consumerSecret, self.environment).setBaseUrl(self.baseUrl); }
+        // The same settings for another app's credentials.
+        fn withCredentials(consumerKey: string, consumerSecret: string, environment: string) -> MpesaConfig {
+            let c = new MpesaConfig(consumerKey, consumerSecret, environment);
+            c.businessCode = self.businessCode; c.passKey = self.passKey;
+            c.transactionType = self.transactionType; c.partyB = self.partyB;
+            c.securityCredential = self.securityCredential; c.certificate = self.certificate;
+            c.queueTimeoutUrl = self.queueTimeoutUrl; c.resultUrl = self.resultUrl;
+            c.timeout = self.timeout;
+            return c;
         }
-        // Money goes to this till; the shortcode (its store or head office number) signs the request.
-        fn withTill(till: string) -> MpesaConfig {
-            self.till = Check.filled(till, "Till"); self.transactionType = TransactionType.CustomerBuyGoodsOnline; return self;
-        }
-        fn withCredential(initiator: string, credential: string) -> MpesaConfig {
-            self.initiator = initiator; self.securityCredential = credential; return self;
-        }
-        fn withInitiator(initiator: string, password: string, certificatePem: string) -> MpesaConfig {
-            self.initiator = initiator; self.initiatorPassword = password; self.certificate = certificatePem;
-            self.securityCredential = "";
+
+        fn getConsumerKey() -> string { return self.consumerKey; }
+        fn getConsumerSecret() -> string { return self.consumerSecret; }
+        fn getEnvironment() -> string { return self.environment; }
+        fn getBaseUrl() -> string { return self.baseUrl; }
+        fn setBaseUrl(url: string) -> MpesaConfig { self.baseUrl = Str.removeSuffix(url, "/"); return self; }
+        fn getBusinessCode() -> string { return self.businessCode; }
+        fn setBusinessCode(code: string) -> MpesaConfig { self.businessCode = code; return self; }
+        fn getPassKey() -> string { return self.passKey; }
+        fn setPassKey(key: string) -> MpesaConfig { self.passKey = key; return self; }
+
+        // How customers pay this account, for every STK push that does not say otherwise.
+        fn getTransactionType() -> TransactionType { return self.transactionType; }
+        fn setTransactionType(type: TransactionType) -> MpesaConfig { self.transactionType = type; return self; }
+        // Who receives the money when it is not the business code: the till, for Buy Goods.
+        fn getPartyB() -> string { return self.partyB; }
+        fn setPartyB(partyB: string) -> MpesaConfig { self.partyB = partyB; return self; }
+
+        fn getCertificate() -> string { return self.certificate; }
+        // Safaricom's certificate: PEM text, or the path of a PEM file.
+        fn setCertificate(certificate: string) -> MpesaConfig {
+            let c = Check.filled(certificate, "Certificate");
+            if (!Str.contains(c, "-----BEGIN")) {
+                let f = new File(c);
+                if (!f.exists()) { throw new MpesaArgumentException("Unable to read certificate file: " + c); }
+                c = f.read();
+            }
+            RsaPublicKey.fromPem(c);                      // (refuses what is not one)
+            self.certificate = c;
             return self;
         }
-        fn withResultUrls(result: string, timeout: string = "") -> MpesaConfig {
-            self.resultUrl = result; self.timeoutUrl = timeout == "" ? result : timeout; return self;
+        fn getSecurityCredential() -> string { return self.securityCredential; }
+        // Encrypts the initiator's password. Without a certificate, a credential already set stays.
+        fn setSecurityCredential(initiatorPassword: string, certificate: string = "") -> MpesaConfig {
+            if (certificate != "") { self.setCertificate(certificate); }
+            if (self.certificate == "") {
+                if (self.securityCredential != "") { return self; }
+                throw new MpesaArgumentException("An M-Pesa certificate is required to encrypt the initiator password: call setCertificate(), or give an encrypted credential to overrideSecurityCredential()");
+            }
+            self.securityCredential = SecurityCredential.make(initiatorPassword, self.certificate);
+            return self;
         }
-        fn withBaseUrl(url: string) -> MpesaConfig { self.baseUrl = url; return self; }
-        fn withTimeoutMs(ms: int) -> MpesaConfig { self.requestTimeoutMs = ms; return self; }
+        // One already encrypted, as the Daraja portal gives it.
+        fn overrideSecurityCredential(credential: string) -> MpesaConfig {
+            self.securityCredential = Check.filled(credential, "Security credential"); return self;
+        }
+        fn getQueueTimeoutUrl() -> string { return self.queueTimeoutUrl; }
+        fn setQueueTimeoutUrl(url: string) -> MpesaConfig { self.queueTimeoutUrl = url; return self; }
+        fn getResultUrl() -> string { return self.resultUrl; }
+        fn setResultUrl(url: string) -> MpesaConfig { self.resultUrl = url; return self; }
+        fn getTimeout() -> int { return self.timeout; }
+        fn setTimeout(seconds: int) -> MpesaConfig {
+            if (seconds < 1) { throw new MpesaArgumentException("Timeout must be at least 1 second"); }
+            self.timeout = seconds;
+            return self;
+        }
     }
 
-    // Argument checks and formats.
+    // Argument checks.
     class Check {
         static fn filled(value: string, what: string) -> string {
             let v = Str.trim(value);
@@ -79,34 +125,13 @@ namespace mpesa {
             return v;
         }
         // Daraja takes whole shillings only.
-        static fn amount(amount: long, min: long = 1, max: long = 0) -> long {
-            if (amount < min || (max > 0 && amount > max)) {
-                throw new MpesaArgumentException(max > 0 ? "The amount must be from ${min} to ${max} shillings"
-                                                 : "The amount must be at least ${min} shilling(s)");
-            }
+        static fn amount(amount: long) -> long {
+            if (amount < 1) { throw new MpesaArgumentException("Amount is required"); }
             return amount;
         }
-        static fn url(value: string, what: string) -> string {
-            let v = Check.filled(value, what);
-            if (!Str.startsWith(v, "https://") && !Str.startsWith(v, "http://")) {
-                throw new MpesaArgumentException(what + " must be a full address");
-            }
-            return v;
-        }
-        // 07…, 01…, 7…, +254… → 2547…/2541…
-        static fn msisdn(phone: string) -> string {
-            let digits = new StringBuilder();
-            for (c in Utf8.chars(Check.filled(phone, "Phone number"))) { if (Str.isDigits(c)) { digits.append(c); } }
-            let d = digits.toString();
-            if (Str.length(d) == 10 && Str.startsWith(d, "0")) { d = "254" + d[1..]; }
-            else if (Str.length(d) == 9) { d = "254" + d; }
-            if (Str.length(d) != 12 || !(Str.startsWith(d, "2547") || Str.startsWith(d, "2541"))) {
-                throw new MpesaArgumentException("That is not a Safaricom number");
-            }
-            return d;
-        }
-        static fn limit(text: string, max: int) -> string {
-            return Str.length(text) > max ? text[..max] : text;
+        static fn atMost(text: string, max: int, what: string) -> string {
+            if (Str.length(text) > max) { throw new MpesaArgumentException("${what} cannot be longer than ${max} characters"); }
+            return text;
         }
     }
 }
