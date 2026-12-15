@@ -1,4 +1,5 @@
 // grav-mpesa-sdk: Safaricom Daraja for Grav, a port of kemboielvis/mpesa-sdk-php.
+import "types.grav"
 import "config.grav"
 import "security.grav"
 import "client.grav"
