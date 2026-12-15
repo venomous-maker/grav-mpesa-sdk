@@ -20,9 +20,9 @@ namespace mpesa {
 
         fn reverse() -> ReversalService {
             let data = self.request(str(InitiatorCommand.TransactionReversal));
-            data.put("TransactionID", Check.filled(self.transactionId, "Transaction ID"));
+            data.put("TransactionID", MpesaCheck.filled(self.transactionId, "Transaction ID"));
             data.put("ReceiverParty", self.businessCode());
-            data.put("ReceiverIdentifierType", Codes.identifier(self.receiverIdentifierType));
+            data.put("ReceiverIdentifierType", MpesaCodes.identifier(self.receiverIdentifierType));
             data.put("Occassion", self.occasion);
             if (self.amount > 0) { data.put("Amount", self.amount); }
             return self.post(data, "/mpesa/reversal/v1/request");
