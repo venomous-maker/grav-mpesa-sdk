@@ -24,14 +24,14 @@ namespace mpesa {
         protected fn sendPayment(command: B2bCommand, defaultRemarks: string, needsReference: bool) -> Self {
             let data = self.request(str(command), "Initiator", defaultRemarks);
             let max = AbstractB2bPaymentService.MAX_ACCOUNT_REFERENCE_LENGTH;
-            if (needsReference) { Check.filled(self.accountReference, "Account reference"); }
+            if (needsReference) { MpesaCheck.filled(self.accountReference, "Account reference"); }
             // ("Reciever" is spelt as the API expects it)
-            data.put("SenderIdentifierType", Codes.identifier(IdentifierType.ShortCode));
-            data.put("RecieverIdentifierType", Codes.identifier(IdentifierType.ShortCode));
-            data.put("Amount", Check.amount(self.amount));
+            data.put("SenderIdentifierType", MpesaCodes.identifier(IdentifierType.ShortCode));
+            data.put("RecieverIdentifierType", MpesaCodes.identifier(IdentifierType.ShortCode));
+            data.put("Amount", MpesaCheck.amount(self.amount));
             data.put("PartyA", self.businessCode());
-            data.put("PartyB", Check.filled(self.partyB, "Receiver shortcode (PartyB)"));
-            data.put("AccountReference", Check.atMost(self.accountReference, max, "Account reference"));
+            data.put("PartyB", MpesaCheck.filled(self.partyB, "Receiver shortcode (PartyB)"));
+            data.put("AccountReference", MpesaCheck.atMost(self.accountReference, max, "Account reference"));
             if (self.requester != "") { data.put("Requester", self.requester); }
             self.addOccasion(data);
             return self.post(data, "/mpesa/b2b/v1/paymentrequest");
