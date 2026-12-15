@@ -14,7 +14,7 @@ namespace mpesa {
         fn accountBalance() -> AccountBalanceService {
             let data = self.request(str(InitiatorCommand.AccountBalance));
             data.put("PartyA", self.businessCode());
-            data.put("IdentifierType", Codes.identifier(self.identifierType));
+            data.put("IdentifierType", MpesaCodes.identifier(self.identifierType));
             return self.post(data, "/mpesa/accountbalance/v1/query");
         }
     }
