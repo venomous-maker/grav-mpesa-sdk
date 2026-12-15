@@ -18,7 +18,7 @@ namespace mpesa {
         fn getRequestId() -> string { return self.sentRequestId; }
 
         fn lookup() -> B2cHakikishaService {
-            let body: HashMap<string, any> = { "msisdn": Check.filled(self.phoneNumber, "Phone number") as any, "shortcode": self.businessCode() };
+            let body: HashMap<string, any> = { "msisdn": MpesaCheck.filled(self.phoneNumber, "Phone number") as any, "shortcode": self.businessCode() };
             self.sentRequestId = self.requestId == "" ? self.generateUuid() : self.requestId;
             let header: HashMap<string, any> = { "requestID": self.sentRequestId as any, "timestamp": str(DateTime.now().unix()) };
             return self.post({ "header": header as any, "body": body }, "/mpesa/b2c/hakikisha/v1/hakikisha");
