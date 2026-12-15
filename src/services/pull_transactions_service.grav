@@ -29,13 +29,13 @@ namespace mpesa {
         }
         fn register() -> PullTransactionsService {
             return self.post({
-                "ShortCode": self.businessCode() as any, "RequestType": "Pull", "NominatedNumber": Check.filled(self.nominatedNumber, "Nominated number"),
-                "CallBackURL": Check.filled(self.callbackUrl, "Callback URL")
+                "ShortCode": self.businessCode() as any, "RequestType": "Pull", "NominatedNumber": MpesaCheck.filled(self.nominatedNumber, "Nominated number"),
+                "CallBackURL": MpesaCheck.filled(self.callbackUrl, "Callback URL")
             }, "/pulltransactions/v1/register");
         }
         fn query() -> PullTransactionsService {
             return self.post({
-                "ShortCode": self.businessCode() as any, "StartDate": Check.filled(self.startDate, "Start date"), "EndDate": Check.filled(self.endDate, "End date"), "OffSetValue": str(self.offset)
+                "ShortCode": self.businessCode() as any, "StartDate": MpesaCheck.filled(self.startDate, "Start date"), "EndDate": MpesaCheck.filled(self.endDate, "End date"), "OffSetValue": str(self.offset)
             }, "/pulltransactions/v1/query");
         }
         fn getTransactions() -> Array<JsonValue> {
