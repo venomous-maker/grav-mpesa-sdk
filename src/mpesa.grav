@@ -8,6 +8,7 @@ import "std"
 import "types.grav"
 import "config.grav"
 import "client.grav"
+import "token_manager.grav"
 import "services/stk_service.grav"
 import "services/customer_to_business_service.grav"
 import "services/business_to_customer_service.grav"
@@ -31,22 +32,22 @@ namespace mpesa {
 
     class Mpesa {
         private config: MpesaConfig
-        private tokens: TokenStore
         private client: MpesaClient
-        // `environment`: sandbox or live. `tokens`: where access tokens are kept (memory, when not given).
-        constructor(consumerKey: string = "", consumerSecret: string = "", environment: string = "sandbox", tokens: TokenStore = null) {
-            self.tokens = tokens == null ? new MemoryTokenStore() as TokenStore : tokens;
+        // `environment`: sandbox or live.
+        constructor(consumerKey: string = "", consumerSecret: string = "", environment: string = "sandbox") {
             self.config = new MpesaConfig(consumerKey, consumerSecret, environment);
-            self.client = new MpesaClient(self.config, self.tokens);
+            self.client = new MpesaClient(self.config);
         }
-        fn setConfig(config: MpesaConfig) -> Mpesa { self.config = config; self.client = new MpesaClient(config, self.tokens); return self; }
+        fn setConfig(config: MpesaConfig) -> Mpesa { self.config = config; self.client = new MpesaClient(config); return self; }
         fn getConfig() -> MpesaConfig { return self.config; }
         // Another app's credentials, with everything else as it is.
         fn setCredentials(consumerKey: string, consumerSecret: string, environment: string = "sandbox") -> Mpesa {
             return self.setConfig(self.config.withCredentials(consumerKey, consumerSecret, environment));
         }
-        fn setTokenStore(tokens: TokenStore) -> Mpesa { self.tokens = tokens; return self.setConfig(self.config); }
-        fn clearTokenCache() -> Mpesa { self.client.clearTokenCache(); return self; }
+        // Where the access token is kept: a file, or a folder (ending in "/").
+        fn setStoreFile(path: string) -> Mpesa { return self.setConfig(self.config.setStoreFile(path)); }
+        fn getResolvedStoreFilePath() -> string { return new TokenManager(self.config).getCacheFilePath(); }
+        fn clearTokenCache() -> Mpesa { new TokenManager(self.config).clearCache(); return self; }
         fn setBusinessCode(code: string) -> Mpesa { self.config.setBusinessCode(code); return self; }
         fn setPassKey(key: string) -> Mpesa { self.config.setPassKey(key); return self; }
         fn setTransactionType(type: TransactionType) -> Mpesa { self.config.setTransactionType(type); return self; }
