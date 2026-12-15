@@ -1,0 +1,71 @@
+// mobile_data_bundles_service.grav — data bundle offers for a number, and buying them.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "base_service.grav"
+
+namespace mpesa {
+
+    class MobileDataBundlesService extends BaseService {
+        static readonly DYNAMIC_OFFERS_SERVICE_ACCOUNT_ID: string = "0"
+        private phoneNumber: string = ""
+        private offeringId: string = ""
+        private accountId: string = ""
+        private price: string = ""
+        private resourceAmount: string = ""
+        private validity: string = ""
+        private transactionId: string = ""
+        private sentTransactionId: string = ""
+        private paymentMode: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setPhoneNumber(phoneNumber: string) -> MobileDataBundlesService { self.phoneNumber = self.cleanPhoneNumber(phoneNumber); return self; }
+        fn setOfferingId(id: string) -> MobileDataBundlesService { self.offeringId = id; return self; }
+        fn setAccountId(id: string) -> MobileDataBundlesService { self.accountId = id; return self; }
+        fn setPrice(price: string) -> MobileDataBundlesService { self.price = price; return self; }
+        fn setResourceAmount(amount: string) -> MobileDataBundlesService { self.resourceAmount = amount; return self; }
+        fn setValidity(validity: string) -> MobileDataBundlesService { self.validity = validity; return self; }
+        // One of getOffers().
+        fn setOffer(offer: JsonValue) -> MobileDataBundlesService {
+            let has = fn(name: string) -> bool { return JsonText.part(offer, name) != null; };
+            if (has("offeringId")) { self.offeringId = JsonText.of(offer, "offeringId"); }
+            if (has("resourceAccId")) { self.accountId = JsonText.of(offer, "resourceAccId"); }
+            if (has("offerPrice")) { self.price = JsonText.of(offer, "offerPrice"); }
+            if (has("resourceValue")) { self.resourceAmount = JsonText.of(offer, "resourceValue"); }
+            if (has("offerValidity")) { self.validity = JsonText.of(offer, "offerValidity"); }
+            return self;
+        }
+        fn setTransactionId(id: string) -> MobileDataBundlesService { self.transactionId = id; return self; }
+        // The one last sent: checkStatus() asks by it.
+        fn getTransactionId() -> string { return self.sentTransactionId; }
+        fn setPaymentMode(mode: PaymentMode) -> MobileDataBundlesService { self.paymentMode = Codes.paymentMode(mode); return self; }
+        private fn generateTransactionId() -> string {
+            let id = self.generateTimestamp();
+            for (b in Crypto.randomBytes(8)) { id += str(b % 10); }
+            return id;
+        }
+
+        fn fetchOffers(phoneNumber: string = "") -> MobileDataBundlesService {
+            if (phoneNumber != "") { self.setPhoneNumber(phoneNumber); }
+            return self.fetch("/v1/dynamic-offers/fetch", { "msisdn": Check.filled(self.phoneNumber, "Phone number") });
+        }
+        fn getOffers() -> Array<JsonValue> { return JsonText.list(self.response == null ? null : JsonText.part(self.response.part("lineItem"), "characteristicsValue")); }
+        fn purchase() -> MobileDataBundlesService {
+            let data: HashMap<string, any> = {
+                "offeringId": Check.filled(self.offeringId, "Offering ID") as any, "accountId": Check.filled(self.accountId, "Account ID"), "price": Check.filled(self.price, "Price"),
+                "resourceAmount": Check.filled(self.resourceAmount, "Resource amount"), "validity": Check.filled(self.validity, "Validity"),
+                "msisdn": Check.filled(self.phoneNumber, "Phone number"), "paymentMode": Check.filled(self.paymentMode, "Payment mode")
+            };
+            self.sentTransactionId = self.transactionId == "" ? self.generateTransactionId() : self.transactionId;
+            data.put("transactionId", self.sentTransactionId);
+            return self.post(data, "/v1/dynamic-offers/facebook-bundle/purchase");
+        }
+        fn isPurchaseSuccessful() -> bool { return self.response != null && self.response.header("responseCode") == "200"; }
+        fn checkStatus(transactionId: string = "", serviceAccountId: string = "0") -> MobileDataBundlesService {
+            return self.fetch("/v2/bundles/get/status", {
+                "id": Check.filled(transactionId == "" ? self.sentTransactionId : transactionId, "Transaction ID"), "serviceAccountId": serviceAccountId
+            });
+        }
+    }
+}
