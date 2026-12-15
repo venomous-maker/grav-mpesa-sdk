@@ -1,0 +1,145 @@
+// client.grav — sends requests to Daraja with an access token, which is fetched
+// once and kept until a minute before it expires. Certificates are always checked.
+import "std"
+import { ClientResponse, Fetch } from "apogee-http-client"
+import "config.grav"
+
+namespace mpesa {
+    use apogee.*
+
+    // Where access tokens are kept. Share one between processes (a cache) to save requests.
+    interface TokenStore {
+        fn read(key: string) -> string
+        fn write(key: string, token: string, seconds: long)
+        fn forget(key: string)
+    }
+
+    class MemoryTokenStore implements TokenStore {
+        private tokens: HashMap<string, string> = new HashMap<string, string>()
+        private until: HashMap<string, long> = new HashMap<string, long>()
+        private lock: Mutex = new Mutex()
+        fn read(key: string) -> string {
+            self.lock.lock();
+            try {
+                return self.tokens.containsKey(key) && self.until.get(key) > DateTime.now().unix() ? self.tokens.get(key) : "";
+            } finally { self.lock.unlock(); }
+        }
+        fn write(key: string, token: string, seconds: long) {
+            self.lock.lock();
+            self.tokens.put(key, token);
+            self.until.put(key, DateTime.now().unix() + seconds);
+            self.lock.unlock();
+        }
+        fn forget(key: string) {
+            self.lock.lock();
+            self.tokens.remove(key);
+            self.lock.unlock();
+        }
+    }
+
+    // Daraja's answer to a request.
+    class MpesaResponse {
+        public json: JsonValue
+        public raw: string
+        constructor(json: JsonValue, raw: string) { self.json = json; self.raw = raw; }
+        fn text(name: string) -> string { return JsonText.of(self.json, name); }
+        fn code() -> string {
+            let c = self.text("ResponseCode");
+            return c != "" ? c : self.text("responseCode");
+        }
+        fn description() -> string {
+            let d = self.text("ResponseDescription");
+            return d != "" ? d : self.text("responseDescription");
+        }
+        // The request was taken (the outcome itself comes to the callback).
+        fn accepted() -> bool { let c = self.code(); return c == "0" || c == "00" || c == "00000000"; }
+        fn conversationId() -> string { return self.text("ConversationID"); }
+        fn originatorConversationId() -> string {
+            let o = self.text("OriginatorConversationID");
+            return o != "" ? o : self.text("OriginatorCoversationID");      // (Daraja misspells it on C2B)
+        }
+        fn checkoutRequestId() -> string { return self.text("CheckoutRequestID"); }
+        fn merchantRequestId() -> string { return self.text("MerchantRequestID"); }
+        fn customerMessage() -> string { return self.text("CustomerMessage"); }
+    }
+
+    class JsonText {
+        // A field as text, whether it came as a string or a number; "" when absent.
+        static fn of(j: JsonValue, name: string) -> string {
+            if (j == null || !j.isObject() || !j.has(name)) { return ""; }
+            let v = j.get(name);
+            return v.isNull() ? "" : (v.isString() ? v.asString() : v.toJson());
+        }
+    }
+
+    class MpesaClient {
+        public config: MpesaConfig
+        public tokens: TokenStore
+        private lock: Mutex = new Mutex()
+        constructor(config: MpesaConfig, tokens: TokenStore = null) {
+            self.config = config;
+            self.tokens = tokens == null ? new MemoryTokenStore() as TokenStore : tokens;
+        }
+        private fn tokenKey() -> string {
+            return "mpesa_token_" + Hash.sha256(self.config.baseUrl + "|" + self.config.consumerKey + "|" + self.config.consumerSecret);
+        }
+
+        fn accessToken() -> string {
+            let key = self.tokenKey();
+            let kept = self.tokens.read(key);
+            if (kept != "") { return kept; }
+            self.lock.lock();
+            try {
+                kept = self.tokens.read(key);                // (another thread may have just fetched it)
+                if (kept != "") { return kept; }
+                Check.filled(self.config.consumerKey, "Consumer key");
+                Check.filled(self.config.consumerSecret, "Consumer secret");
+                let res: ClientResponse = null;
+                try {
+                    res = Fetch.withBasicAuth(self.config.consumerKey, self.config.consumerSecret).acceptJson()
+                        .timeoutMs(self.config.requestTimeoutMs)
+                        .get(self.config.baseUrl + "/oauth/v1/generate", { "grant_type": "client_credentials" });
+                } catch (e: Exception) {
+                    throw new MpesaException("M-Pesa could not be reached: " + e.message());
+                }
+                let j = Json.tryParse(res.body());
+                let token = JsonText.of(j, "access_token");
+                if (res.failed() || token == "") {
+                    throw new MpesaException("M-Pesa refused the consumer key and secret (HTTP ${res.status})", res.status);
+                }
+                let life = Integer.parseOr(JsonText.of(j, "expires_in"), 3599);
+                if (life > 60) { self.tokens.write(key, token, life - 60); }
+                return token;
+            } finally { self.lock.unlock(); }
+        }
+
+        // A token that expired early is replaced, once. Daraja refuses such a request
+        // before acting on it, so sending it again is safe; nothing else is repeated.
+        fn post(path: string, body: HashMap<string, any>) -> MpesaResponse {
+            let res = self.once(path, body);
+            if (res.status == 401) {
+                self.tokens.forget(self.tokenKey());
+                res = self.once(path, body);
+            }
+            let raw = res.body();
+            let j = Json.tryParse(raw);
+            if (res.failed() || j == null) {
+                let message = JsonText.of(j, "errorMessage");
+                if (message == "") { message = JsonText.of(j, "ResponseDescription"); }
+                let code = JsonText.of(j, "errorCode");
+                throw new MpesaException(message == "" ? "M-Pesa answered HTTP ${res.status}" : message, res.status, code, raw,
+                                         res.serverError() && code == "" || !res.failed());
+            }
+            return new MpesaResponse(j, raw);
+        }
+        private fn once(path: string, body: HashMap<string, any>) -> ClientResponse {
+            let token = self.accessToken();
+            try {
+                return Fetch.withToken(token).acceptJson().timeoutMs(self.config.requestTimeoutMs)
+                    .post(self.config.baseUrl + path, body);
+            } catch (e: Exception) {
+                throw new MpesaException("M-Pesa did not answer: " + e.message(), 0, "", "", true);
+            }
+        }
+    }
+}
