@@ -6,6 +6,13 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.5.0 (2026-12-15)
+
+### Breaking changes
+
+- The parameter `shillings` is `amount` everywhere, as Daraja calls it. Only calls that
+  name the argument change. It is still in whole shillings.
+
 ## 0.4.0 (2026-12-15)
 
 ### Breaking changes
