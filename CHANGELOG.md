@@ -6,6 +6,25 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.7.0 (2026-12-15)
+
+### Breaking changes
+
+- Access tokens are kept in a file, as in the PHP SDK, shared by every process:
+  `setStoreFile`, `getResolvedStoreFilePath`. `TokenStore` and `MemoryTokenStore` are gone.
+
+### Fixed
+
+- A request that timed out could be sent twice over a reused connection
+  (apogee-http-client 0.3.1).
+
+### Performance
+
+- One token is fetched however many objects, threads and processes ask at once. Before,
+  each `Mpesa` object fetched its own.
+- A refused token is dropped only if nobody has replaced it yet, so that requests refused
+  together fetch one new token between them.
+
 ## 0.6.0 (2026-12-15)
 
 ### Breaking changes
