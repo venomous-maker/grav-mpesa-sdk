@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.1.0 (2026-12-15)
+
 The first release: Safaricom's Daraja APIs for Grav, ported from the PHP
 `kemboielvis/mpesa-sdk-php`.
 
