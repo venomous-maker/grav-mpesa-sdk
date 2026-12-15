@@ -103,13 +103,5 @@ namespace mpesa {
             return Base64.encodeBytes(RsaPublicKey.fromPem(certificatePem).encrypt(
                 Bytes.fromString(Check.filled(password, "Initiator password"))));
         }
-        // What a request sends: the credential given, or the password encrypted afresh.
-        static fn of(c: MpesaConfig) -> string {
-            if (c.securityCredential != "") { return c.securityCredential; }
-            if (c.initiatorPassword == "" || c.certificate == "") {
-                throw new MpesaArgumentException("Set a security credential, or the initiator password and Safaricom's certificate");
-            }
-            return SecurityCredential.make(c.initiatorPassword, c.certificate);
-        }
     }
 }
