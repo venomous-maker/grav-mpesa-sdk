@@ -23,11 +23,11 @@ namespace mpesa {
             self.response = self.client.executeGetRequest(endpoint, query);
             return self;
         }
-        protected fn businessCode() -> string { return Check.filled(self.config.getBusinessCode(), "Business code"); }
+        protected fn businessCode() -> string { return MpesaCheck.filled(self.config.getBusinessCode(), "Business code"); }
         // (Kenyan time, whatever the server's)
         protected fn generateTimestamp() -> string { return DateTime.now().addSeconds(10800).formatUtc("%Y%m%d%H%M%S"); }
         protected fn generatePassword(timestamp: string) -> string {
-            return Base64.encode(self.businessCode() + Check.filled(self.config.getPassKey(), "Pass key") + timestamp);
+            return Base64.encode(self.businessCode() + MpesaCheck.filled(self.config.getPassKey(), "Pass key") + timestamp);
         }
         protected fn generateUuid() -> string { return Uuid.v4(); }
 
