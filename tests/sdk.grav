@@ -5,26 +5,52 @@ import "../src/lib.grav"
 use apogee.*
 use mpesa.*
 
+// The same settings and calls as the PHP SDK's README.
 fn client() -> Mpesa {
     Fetch.reset()
-    Fetch.preventStrayRequests()
-    Fetch.fake("*/oauth/v1/generate*", Fetch.response({"access_token": "tok-1" as any, "expires_in": "3599"}, 200))
-    return new Mpesa(new MpesaConfig("key", "secret").withShortCode("174379", "passkey").withCredential("api", "CRED").withResultUrls("https://shop.test/result", "https://shop.test/timeout"))
+    Fetch.fake("*oauth*", Fetch.sequence().push({"access_token": "tok-1" as any, "expires_in": "3599"}, 200).push({"access_token": "tok-2" as any, "expires_in": "3599"}, 200))
+    let m = new Mpesa("key", "secret").setBusinessCode("174379").setPassKey("passkey").setSecurityCredential("CRED")
+    m.getConfig().setResultUrl("https://shop.test/result").setQueueTimeoutUrl("https://shop.test/timeout")
+    return m
+}
+fn ready() -> Mpesa {
+    let m = client()
+    Fetch.fake("*safaricom.co.ke/*/*/v*", Fetch.response({"ResponseCode": "0" as any}, 200))
+    Fetch.fake("*safaricom.co.ke/v*", Fetch.response({"header": {"responseCode": 200 as any, "customerMessage": "Sent"} as any}, 200))
+    Fetch.fake("*simportal*", Fetch.response({"header": {"responseCode": "200" as any} as any}, 200))
+    return m
 }
 fn last() -> ClientRequest { let r = Fetch.recorded(); return r[r.size() - 1] }
-
-test "an STK push is signed and its answer read" {
-    let m = client()
-    Fetch.fake("*/stkpush/*", Fetch.response({"ResponseCode": "0" as any, "CheckoutRequestID": "ws_1", "MerchantRequestID": "m1"}, 200))
-    let r = m.stk().push("0712 345 678", 100, "ORD-123456789012", "Order", "https://shop.test/stk")
-    assert(r.accepted())
-    assertEq(r.checkoutRequestId(), "ws_1")
+// The last request, as: path | field=value …
+fn sent(names: string) -> string {
     let q = last()
-    assertEq(q.field("PhoneNumber"), "254712345678")
-    assertEq(q.field("AccountReference"), "ORD-12345678")
-    assertEq(q.field("TransactionType"), "CustomerPayBillOnline")
-    assertEq(Base64.decode(q.field("Password")), "174379passkey" + q.field("Timestamp"))
-    assertEq(q.header("Authorization"), "Bearer tok-1")
+    let out = Str.removePrefix(q.url, "https://sandbox.safaricom.co.ke")
+    for (n in Str.split(names, " ")) { out += " " + q.field(n) }
+    return out
+}
+fn refused(f: fn()) -> string { try { f() } catch (e: MpesaArgumentException) { return e.message() } return "sent" }
+
+test "an STK push is signed, and its answer read" {
+    let m = client()
+    Fetch.fake("*/stkpush/*", Fetch.response({"ResponseCode": "0" as any, "CheckoutRequestID": "ws_1"}, 200))
+    Fetch.fake("*/stkpushquery/*", Fetch.response({"ResponseCode": "0" as any, "ResultCode": "0"}, 200))
+    let stk = m.stk().setAmount(100).setPhoneNumber("0712 345 678").setCallbackUrl("https://shop.test/stk").push()
+    assert(stk.accepted())
+    assertEq(stk.getCheckoutRequestId(), "ws_1")
+    assertEq(sent("BusinessShortCode TransactionType Amount PartyA PartyB PhoneNumber CallBackURL AccountReference TransactionDesc"),
+        "/mpesa/stkpush/v1/processrequest 174379 CustomerPayBillOnline 100 254712345678 174379 254712345678 https://shop.test/stk Account Transaction")
+    assertEq(Base64.decode(last().field("Password")), "174379passkey" + last().field("Timestamp"))
+    assertEq(last().header("Authorization"), "Bearer tok-1")
+    assertEq(stk.query().getResponse().text("ResultCode"), "0")
+    assertEq(sent("CheckoutRequestID"), "/mpesa/stkpushquery/v1/query ws_1")
+}
+
+test "the config says whether a paybill or a till is paid, and a push may differ" {
+    let m = ready().setTransactionType(TransactionType.CustomerBuyGoodsOnline).setPartyB("5555")
+    let push = fn(s: StkService) -> string { s.setAmount(1).setPhoneNumber("0712345678").setCallbackUrl("https://shop.test/stk").push(); return last().field("TransactionType") + " " + last().field("PartyB") }
+    assertEq(push(m.stk()), "CustomerBuyGoodsOnline 5555")
+    assertEq(push(m.stk().setTransactionType(TransactionType.CustomerPayBillOnline).setPartyB("")), "CustomerPayBillOnline 174379")
+    assertEq(push(m.stk()), "CustomerBuyGoodsOnline 5555")
 }
 
 test "one token serves many requests, and a refused one is replaced once" {
@@ -39,33 +65,105 @@ test "one token serves many requests, and a refused one is replaced once" {
 
 test "refusals and silence are told apart" {
     let m = client()
-    Fetch.fake("*/b2c/*", Fetch.sequence().push({"errorCode": "400.002.02" as any, "errorMessage": "Bad Request - Invalid Amount"}, 400).push("gateway timeout", 504))
-    let seen: Array<bool> = []
-    for (i in 0..2) { try { m.b2c().pay("0712345678", 100) } catch (e: MpesaException) { seen.push(e.uncertain) } }
-    assertEq(seen.size(), 2)
-    assert(!seen[0])
-    assert(seen[1])
+    Fetch.fake("*/b2c/*", Fetch.sequence().push({"errorCode": "400.002.02" as any, "errorMessage": "Bad Request - Invalid Amount"}, 400).push("gateway timeout", 504)
+        .push({"body": {"message": "Not a customer" as any} as any}, 404))
+    let seen: Array<string> = []
+    for (i in 0..3) {
+        try { m.businessToCustomer().setInitiatorName("api").setAmount(100).setPhoneNumber("0712345678").paymentRequest() } catch (e: MpesaException) { seen.push("${e.uncertain} ${e.message()}") }
+    }
+    assertEq(seen.join("|"), "false Bad Request - Invalid Amount|true M-Pesa answered HTTP 504|false Not a customer")
 }
 
-test "a payout carries the initiator and where its result goes" {
-    let m = client()
-    Fetch.fake("*/b2c/*", Fetch.response({"ResponseCode": "0" as any, "ConversationID": "c1"}, 200))
-    m.b2c().pay("0712345678", 500, "Payout", "Week 1", "PO-1")
-    let q = last()
-    assertEq(q.field("OriginatorConversationID"), "PO-1")
-    assertEq(q.field("SecurityCredential"), "CRED")
-    assertEq(q.field("QueueTimeOutURL"), "https://shop.test/timeout")
-    assertEq(q.field("Amount"), "500")
+test "money out: each request carries what the PHP SDK's does" {
+    let m = ready()
+    let common = "SecurityCredential CommandID Amount PartyA PartyB Remarks QueueTimeOutURL ResultURL"
+    let urls = " https://shop.test/timeout https://shop.test/result"
+    m.businessToCustomer().setInitiatorName("api").setCommandId(B2cCommand.SalaryPayment).setAmount(500).setPhoneNumber("0712345678").setRemarks("Pay").setOccasion("Week 1").paymentRequest()
+    assertEq(sent("InitiatorName Occassion " + common), "/mpesa/b2c/v1/paymentrequest api Week 1 CRED SalaryPayment 500 174379 254712345678 Pay" + urls)
+    m.businessToCustomer().setInitiatorName("api").setAmount(500).setPhoneNumber("0712345678").setOriginatorConversationId("PO-1").paymentRequest()
+    assertEq(sent("OriginatorConversationID CommandID"), "/mpesa/b2c/v3/paymentrequest PO-1 BusinessPayment")
+    m.businessPayBill().setInitiator("api").setAmount(10).setPartyB("888880").setAccountReference("ACC1").setRequester("0712345678").pay()
+    assertEq(sent("Initiator SenderIdentifierType RecieverIdentifierType AccountReference Requester " + common), "/mpesa/b2b/v1/paymentrequest api 4 4 ACC1 254712345678 CRED BusinessPayBill 10 174379 888880 Bill payment" + urls)
+    m.businessBuyGoods().setInitiator("api").setAmount(10).setPartyB("5555").setAccountReference("ACC1").setRemarks("Stock").pay()
+    assertEq(sent("CommandID Remarks"), "/mpesa/b2b/v1/paymentrequest BusinessBuyGoods Stock")
+    m.b2cAccountTopUp().setInitiator("api").setAmount(10).setPartyB("600200").topUp()
+    assertEq(sent("CommandID Remarks"), "/mpesa/b2b/v1/paymentrequest BusinessPayToBulk B2C account top up")
+    m.taxRemittance().setInitiator("api").setAmount(10).setAccountReference("PRN1").remit()
+    assertEq(sent("AccountReference " + common), "/mpesa/b2b/v1/remittax PRN1 CRED PayTaxToKRA 10 174379 572572 Tax remittance" + urls)
+    let pochi = m.businessToPochi().setInitiatorName("api").setAmount(10).setPhoneNumber("0712345678").setRemarks("Hi").pay()
+    assertEq(sent("OriginatorConversationID CommandID"), "/mpesa/b2pochi/v1/paymentrequest " + pochi.getOriginatorConversationId() + " BusinessPayToPochi")
+    m.reversal().setInitiator("api").setTransactionId("QK1").setReceiverIdentifierType(IdentifierType.Till).reverse()
+    assertEq(sent("CommandID TransactionID ReceiverParty ReceiverIdentifierType"), "/mpesa/reversal/v1/request TransactionReversal QK1 174379 2")
+    m.transactionStatus().setInitiator("api").setOriginatorConversationId("PO-1").checkTransactionStatus()
+    assertEq(sent("CommandID OriginatorConversationID PartyA IdentifierType"), "/mpesa/transactionstatus/v1/query TransactionStatusQuery PO-1 174379 4")
+    m.accountBalance().setInitiator("api").setPartyA("600200").accountBalance()
+    assertEq(sent("CommandID PartyA IdentifierType"), "/mpesa/accountbalance/v1/query AccountBalance 600200 4")
+    assertEq(m.getConfig().getBusinessCode(), "174379")                    // (the service had its own copy)
+    let x = m.b2bExpressCheckout().setPrimaryShortCode("5555").setAmount(10).setPaymentRef("R1").setCallbackUrl("https://shop.test/x").setPartnerName("Shop").push()
+    assertEq(sent("primaryShortCode receiverShortCode amount paymentRef partnerName RequestRefID"), "/v1/ussdpush/get-msisdn 5555 174379 10 R1 Shop " + x.getRequestRefId())
 }
 
-test "bad arguments never leave" {
+test "C2B, QR codes and missed payments" {
+    let m = ready()
+    m.customerToBusiness().setConfirmationUrl("https://shop.test/c").setValidationUrl("https://shop.test/v").setResponseType(ResponseType.Cancelled).registerUrl()
+    assertEq(sent("ShortCode ResponseType ConfirmationURL ValidationURL"), "/mpesa/c2b/v2/registerurl 174379 Cancelled https://shop.test/c https://shop.test/v")
+    m.customerToBusiness().setBillRefNumber("ORD-1").simulate("0712345678", 50)
+    assertEq(sent("CommandID Amount Msisdn BillRefNumber"), "/mpesa/c2b/v1/simulate CustomerPayBillOnline 50 254712345678 ORD-1")
+    Fetch.fake("*/qrcode/*", Fetch.response({"ResponseCode": "00" as any, "QRCode": "iVBORwAA/wEKAP8="}, 200))
+    let qr = m.dynamicQr().setMerchantName("Shop").setRefNo("R1").setAmount(10).setTrxCode(TrxCode.BG).generate()
+    assertEq(sent("MerchantName RefNo Amount TrxCode CPI Size") + " " + qr.getQrCodeDataUri(), "/mpesa/qrcode/v1/generate Shop R1 10 BG 174379 300 data:image/png;base64,iVBORwAA/wEKAP8=")
+    qr.saveQrCode("tests/qr.png")
+    assertEq(Str.trim(Process.run("base64 tests/qr.png; rm -f tests/qr.png").output), "iVBORwAA/wEKAP8=")
+    Fetch.fake("*/pulltransactions/*", Fetch.response("{\"ResponseCode\":\"1000\",\"Response\":[[{\"transactionId\":\"T1\"},{\"transactionId\":\"T2\"}]]}", 200))
+    let pull = m.pullTransactions().setStartDate("2026-01-01 00:00:00").setEndDate("2026-01-02 00:00:00").query()
+    assertEq(sent("StartDate EndDate OffSetValue") + " ${pull.getTransactions().size()}", "/pulltransactions/v1/query 2026-01-01 00:00:00 2026-01-02 00:00:00 0 2")
+}
+
+test "Bonga points cover the amount, and its answer is read where it is" {
+    let b = ready().lipaNaBonga().setPhoneNumber("0712345678").setAmount(50).setAccountNumber("INV-1").redeem()
+    assertEq(sent("msisdn amount bongaPoints shortCode accountNumber"), "/v1/lipa/na/bonga/redeem-paybill 254712345678 50 250 174379 INV-1")
+    assertEq("${b.isSuccessful()} ${b.getCustomerMessage()}", "true Sent")
+    ready().lipaNaBonga().setPhoneNumber("0712345678").setPoints(41).setAccountNumber("INV-1").redeem()
+    assertEq(sent("amount bongaPoints"), "/v1/lipa/na/bonga/redeem-paybill 8.2 41")
+}
+
+test "a customer's name, ID, age and bundles" {
     let m = client()
-    let refused = 0
-    try { m.stk().push("020 222 2222", 100, "A", "", "https://x.test") } catch (e: MpesaArgumentException) { refused += 1 }
-    try { m.b2c().pay("0712345678", 5) } catch (e: MpesaArgumentException) { refused += 1 }
-    try { m.b2b().payBill("888880", 10, "12345678901234") } catch (e: MpesaArgumentException) { refused += 1 }
-    assertEq(refused, 3)
+    Fetch.fake("*hakikisha*", Fetch.response("{\"header\":{\"status\":\"200\"},\"body\":{\"firstName\":\"JANE\",\"lastName\":\"DOE\"}}", 200))
+    let who = m.b2cHakikisha().setPhoneNumber("0712345678").lookup()
+    assertEq("${who.isFound()} ${who.getCustomerName() ?? ""}", "true JANE DOE")
+    Fetch.fake("*KYC*", Fetch.response({"status": true as any}, 200))
+    assert(m.mobileNumberValidation().setPhoneNumber("0712345678").setIdType(IdType.Passport).setIdNumber("A1").validate().isMatch())
+    assertEq(sent("shortCode msisdn idType idNumber"), "/v1/KYC-validation/validateID 174379 254712345678 05 A1")
+    Fetch.fake("*checkATI*", Fetch.response({"responseCode": "200" as any, "msisdnRegistrationDate": "12-01-2019"}, 200))
+    assertEq(m.ageOnNetwork().check("0712345678").getRegistrationDay() ?? "", "2019-01-12")
+    Fetch.fake("*dynamic-offers/fetch*", Fetch.response("{\"lineItem\":{\"characteristicsValue\":[{\"offeringId\":7,\"resourceAccId\":\"A\",\"offerPrice\":\"20\",\"resourceValue\":\"100\",\"offerValidity\":\"1\"}]}}", 200))
+    Fetch.fake("*facebook-bundle*", Fetch.response({"header": {"responseCode": 200 as any} as any}, 200))
+    let b = m.mobileDataBundles().fetchOffers("0712345678")
+    assertEq("${last().method} ${Str.contains(last().url, "msisdn=254712345678")}", "GET true")
+    assert(b.setOffer(b.getOffers()[0]).setPaymentMode(PaymentMode.Mpesa).purchase().isPurchaseSuccessful())
+    assertEq(sent("offeringId accountId price resourceAmount validity msisdn transactionId paymentMode"), "/v1/dynamic-offers/facebook-bundle/purchase 7 A 20 100 1 254712345678 " + b.getTransactionId() + " m-pesa")
+    assertEq(b.getTransactionId().length, 22)
+}
+
+test "IoT SIMs" {
+    let s = ready().iotSim().setVpnGroup("G1").setUsername("me")
+    assert(s.suspendSim("0110", "P1").isSuccessful())
+    assertEq(sent("msisdn vpnGroup username product operation"), "/simportal/v1/suspend_unsuspend_sub 0110 G1 me P1 suspend")
+    s.searchMessages("0712345678")
+    assertEq(sent("searchValue"), "/simportal/v1/searchmessages?pageNo=1&pageSize=50 254712345678")
+}
+
+test "what is missing or wrong never leaves" {
+    let m = client()
+    assertEq(refused(fn() { m.stk().setPhoneNumber("0712345678").setCallbackUrl("x").push() }), "Amount is required")
+    assertEq(refused(fn() { m.stk().setAmount(1).setCallbackUrl("x").push() }), "Phone number is required")
+    assertEq(refused(fn() { m.businessToCustomer().setAmount(1).setPhoneNumber("0712345678").paymentRequest() }), "Initiator is required")
+    assertEq(refused(fn() { m.businessToPochi().setInitiatorName("api").setAmount(5).setPhoneNumber("0712345678").setRemarks("Hi").pay() }), "Amount must be between 10 and 250000")
+    assertEq(refused(fn() { m.businessPayBill().setInitiator("api").setAmount(5).setPartyB("1").setAccountReference("12345678901234").pay() }), "Account reference cannot be longer than 13 characters")
+    assertEq(refused(fn() { m.businessBuyGoods().setInitiator("api").setAmount(5).setPartyB("1").pay() }), "Account reference is required")
     assertEq(Fetch.recorded().size(), 0)
+    assertEq(m.stk().cleanPhoneNumber("+254 712-345678") + " " + m.stk().cleanPhoneNumber("712345678"), "254712345678 254712345678")
 }
 
 test "the security credential decrypts with the certificate's key" {
@@ -73,6 +171,8 @@ test "the security credential decrypts with the certificate's key" {
     let keys = Process.run("openssl req -x509 -newkey rsa:2048 -nodes -keyout tests/test-key.pem -out tests/test-cert.pem -days 1 -subj /CN=grav-mpesa-sdk-test 2>&1")
     assert(keys.ok(), keys.output)
     let cert = new File("tests/test-cert.pem").read()
+    let config = new MpesaConfig("k", "s").setSecurityCredential("Safaricom999!*!", "tests/test-cert.pem")
+    assert(config.getSecurityCredential().length > 300)
     let c = SecurityCredential.make("Safaricom999!*!", cert)
     assert(c != SecurityCredential.make("Safaricom999!*!", cert))          // (random padding)
     new File("tests/cred.b64").write(c)
@@ -93,49 +193,4 @@ test "callbacks" {
     assert(r.successful())
     assertEq(r.balances().size(), 2)
     assertEq(r.balances()[0].available, "650.00")
-}
-
-test "points are rounded up" {
-    assertEq(client().bonga().pointsFor(50), 250)
-}
-
-test "Daraja's words are sent as it spells them" {
-    Fetch.reset()
-    Fetch.fake("*oauth*", Fetch.response({"access_token": "T" as any, "expires_in": "3599"}, 200))
-    Fetch.fake("*/mpesa/*", Fetch.response({"ResponseCode": "0" as any}, 200))
-    let m = new Mpesa(new MpesaConfig("k", "s").withShortCode("600100", "pk").withCredential("api", "cred").withResultUrls("https://shop.test/r"))
-    let last = fn(name: string) -> string { let r = Fetch.recorded(); return r[r.size() - 1].field(name) }
-    m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk")
-    assertEq(last("TransactionType"), "CustomerPayBillOnline")
-    m.b2c().pay("0712345678", 100, "", "", "", B2cCommand.SalaryPayment)
-    assertEq(last("CommandID") + " " + last("Remarks"), "SalaryPayment SalaryPayment")
-    m.b2c().pay("0712345678", 100)
-    assertEq(last("CommandID"), "BusinessPayment")
-    m.b2b().payTax("PRN1", 100)
-    assertEq(last("CommandID") + " " + last("RecieverIdentifierType"), "PayTaxToKRA 4")
-    m.reversal().reverse("QK1", 100, "x")
-    assertEq(last("CommandID") + " " + last("RecieverIdentifierType"), "TransactionReversal 11")
-    m.reversal().reverse("QK1", 100, "x", "", PartyType.Till)
-    assertEq(last("RecieverIdentifierType"), "2")
-    m.query().balance()
-    assertEq(last("CommandID") + " " + last("IdentifierType"), "AccountBalance 4")
-    m.qr().generate("Shop", "R", 10, QrKind.BG)
-    assertEq(last("TrxCode"), "BG")
-    m.c2b().registerUrls("https://shop.test/c", "https://shop.test/v", ResponseType.Cancelled)
-    assertEq(last("ResponseType"), "Cancelled")
-}
-
-test "the config says whether a paybill or a till is paid" {
-    Fetch.reset()
-    Fetch.fake("*oauth*", Fetch.response({"access_token": "T" as any, "expires_in": "3599"}, 200))
-    Fetch.fake("*/mpesa/*", Fetch.response({"ResponseCode": "0" as any}, 200))
-    let c = new MpesaConfig("k", "s").withShortCode("600100", "pk")
-    assertEq(c.transactionType, TransactionType.CustomerPayBillOnline)
-    let m = new Mpesa(c.withTill("5555"))
-    m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk")
-    let q = last()
-    assertEq("${q.field("TransactionType")} ${q.field("PartyB")} ${q.field("BusinessShortCode")}", "CustomerBuyGoodsOnline 5555 600100")
-    let refused = false
-    try { c.withTill(" ") } catch (e: MpesaArgumentException) { refused = true }
-    assert(refused)
 }
