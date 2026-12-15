@@ -24,8 +24,8 @@ namespace mpesa {
 
         fn validate() -> MobileNumberValidationService {
             let data: HashMap<string, any> = {
-                "shortCode": self.businessCode() as any, "msisdn": Check.filled(self.phoneNumber, "Phone number"),
-                "idType": Codes.idType(self.idType), "idNumber": Check.filled(self.idNumber, "ID number")
+                "shortCode": self.businessCode() as any, "msisdn": MpesaCheck.filled(self.phoneNumber, "Phone number"),
+                "idType": MpesaCodes.idType(self.idType), "idNumber": MpesaCheck.filled(self.idNumber, "ID number")
             };
             self.sentRequestRefId = self.requestRefId == "" ? self.generateUuid() : self.requestRefId;
             data.put("requestRefID", self.sentRequestRefId);
