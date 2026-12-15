@@ -23,9 +23,9 @@ namespace mpesa {
 
         fn paymentRequest() -> BusinessToCustomerService {
             let data = self.request(str(self.commandId), "InitiatorName");
-            data.put("Amount", Check.amount(self.amount));
+            data.put("Amount", MpesaCheck.amount(self.amount));
             data.put("PartyA", self.businessCode());
-            data.put("PartyB", Check.filled(self.phoneNumber, "Phone number"));
+            data.put("PartyB", MpesaCheck.filled(self.phoneNumber, "Phone number"));
             data.put("Occassion", self.occasion);
             if (self.originatorConversationId == "") { return self.post(data, "/mpesa/b2c/v1/paymentrequest"); }
             data.put("OriginatorConversationID", self.originatorConversationId);
