@@ -28,7 +28,7 @@ namespace mpesa {
         fn registerUrl() -> CustomerToBusinessService {
             return self.post({
                 "ShortCode": self.businessCode() as any, "ResponseType": str(self.responseType),
-                "ConfirmationURL": Check.filled(self.confirmationUrl, "Confirmation URL"), "ValidationURL": Check.filled(self.validationUrl, "Validation URL")
+                "ConfirmationURL": MpesaCheck.filled(self.confirmationUrl, "Confirmation URL"), "ValidationURL": MpesaCheck.filled(self.validationUrl, "Validation URL")
             }, "/mpesa/c2b/v2/registerurl");
         }
         // Sandbox only.
@@ -36,8 +36,8 @@ namespace mpesa {
             if (phoneNumber != "") { self.setPhoneNumber(phoneNumber); }
             if (amount != 0) { self.setAmount(amount); }
             return self.post({
-                "ShortCode": self.businessCode() as any, "CommandID": str(self.config.getTransactionType()), "Amount": Check.amount(self.amount),
-                "Msisdn": Check.filled(self.phoneNumber, "Phone number"), "BillRefNumber": self.billRefNumber
+                "ShortCode": self.businessCode() as any, "CommandID": str(self.config.getTransactionType()), "Amount": MpesaCheck.amount(self.amount),
+                "Msisdn": MpesaCheck.filled(self.phoneNumber, "Phone number"), "BillRefNumber": self.billRefNumber
             }, "/mpesa/c2b/v1/simulate");
         }
     }
