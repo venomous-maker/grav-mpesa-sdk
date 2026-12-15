@@ -26,8 +26,8 @@ namespace mpesa {
 
         fn generate() -> DynamicQrService {
             return self.post({
-                "MerchantName": Check.filled(self.merchantName, "Merchant name") as any, "RefNo": Check.filled(self.refNo, "Reference number"),
-                "Amount": Check.amount(self.amount), "TrxCode": str(self.trxCode), "CPI": self.cpi == "" ? self.businessCode() : self.cpi, "Size": str(self.size)
+                "MerchantName": MpesaCheck.filled(self.merchantName, "Merchant name") as any, "RefNo": MpesaCheck.filled(self.refNo, "Reference number"),
+                "Amount": MpesaCheck.amount(self.amount), "TrxCode": str(self.trxCode), "CPI": self.cpi == "" ? self.businessCode() : self.cpi, "Size": str(self.size)
             }, "/mpesa/qrcode/v1/generate");
         }
         // A PNG, in base64.
