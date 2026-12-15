@@ -1,6 +1,7 @@
 // config.grav — credentials and addresses of one shortcode, the errors the SDK
 // throws, and the checks its services share.
 import "std"
+import "types.grav"
 
 namespace mpesa {
 
@@ -29,6 +30,9 @@ namespace mpesa {
         public baseUrl: string
         public shortCode: string = ""
         public passkey: string = ""
+        // How customers pay this account: to its paybill, or to `till` (Buy Goods).
+        public transactionType: TransactionType = TransactionType.CustomerPayBillOnline
+        public till: string = ""
         // Who sends money out: the initiator's name and its credential, already encrypted...
         public initiator: string = ""
         public securityCredential: string = ""
@@ -47,6 +51,10 @@ namespace mpesa {
         }
         fn withShortCode(code: string, passkey: string = "") -> MpesaConfig {
             self.shortCode = code; self.passkey = passkey; return self;
+        }
+        // Money goes to this till; the shortcode (its store or head office number) signs the request.
+        fn withTill(till: string) -> MpesaConfig {
+            self.till = Check.filled(till, "Till"); self.transactionType = TransactionType.CustomerBuyGoodsOnline; return self;
         }
         fn withCredential(initiator: string, credential: string) -> MpesaConfig {
             self.initiator = initiator; self.securityCredential = credential; return self;
