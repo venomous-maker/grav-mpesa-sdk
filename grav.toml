@@ -1,0 +1,7 @@
+name = "grav-mpesa-sdk"
+lib = "src/lib.grav"
+grav = ">=1.18.1"
+paths = ["src"]
+
+[dependencies]
+apogee-http-client = "github.com/venomous-maker/apogee-http-client@v0.3.0"
