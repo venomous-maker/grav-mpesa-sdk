@@ -6,6 +6,13 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.3.0 (2026-12-15)
+
+### Added
+
+- `MpesaConfig.withTill(till)`: the config says whether customers pay a paybill or a
+  till (`transactionType`), so a push need not. A till given to `stk().push` still wins.
+
 ## 0.2.0 (2026-12-15)
 
 ### Breaking changes
