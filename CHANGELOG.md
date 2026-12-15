@@ -6,6 +6,15 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.2.0 (2026-12-15)
+
+### Breaking changes
+
+- Daraja's fixed words are enums instead of strings: `B2cCommand` (`b2c().pay`),
+  `TransactionType` (`c2b().simulate`), `ResponseType` (`c2b().registerUrls`),
+  `QrKind` (`qr().generate`) and `PartyType` (`reversal().reverse`). Calls that
+  leave these arguments out do not change.
+
 ## 0.1.0 (2026-12-15)
 
 The first release: Safaricom's Daraja APIs for Grav, ported from the PHP
