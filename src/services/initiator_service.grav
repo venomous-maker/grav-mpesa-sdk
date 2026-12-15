@@ -1,0 +1,41 @@
+// initiator_service.grav — requests an initiator makes: who, with what credential, and where the outcome goes.
+import "std"
+import "../config.grav"
+import "../client.grav"
+import "base_service.grav"
+
+namespace mpesa {
+
+    abstract class InitiatorService extends BaseService {
+        protected initiator: string = ""
+        protected remarks: string = ""
+        protected occasion: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setInitiator(initiator: string) -> Self { self.initiator = initiator; return self; }
+        fn setInitiatorName(initiator: string) -> Self { self.initiator = initiator; return self; }
+        // Already encrypted. (MpesaConfig.setSecurityCredential encrypts a password.)
+        fn setSecurityCredential(credential: string) -> Self { self.config.overrideSecurityCredential(credential); return self; }
+        fn setPartyA(partyA: string) -> Self { self.config.setBusinessCode(partyA); return self; }
+        fn setRemarks(remarks: string) -> Self { self.remarks = remarks; return self; }
+        fn setOccasion(occasion: string) -> Self { self.occasion = occasion; return self; }
+        fn setQueueTimeoutUrl(url: string) -> Self { self.config.setQueueTimeoutUrl(url); return self; }
+        fn setResultUrl(url: string) -> Self { self.config.setResultUrl(url); return self; }
+
+        // `who`: what this API calls the initiator's field.
+        protected fn request(command: string, who: string = "Initiator", defaultRemarks: string = "") -> HashMap<string, any> {
+            return {
+                who: Check.filled(self.initiator, "Initiator") as any,
+                "SecurityCredential": Check.filled(self.config.getSecurityCredential(), "Security credential"),
+                "CommandID": command,
+                "Remarks": Check.atMost(self.remarks == "" ? defaultRemarks : self.remarks, 100, "Remarks"),
+                "QueueTimeOutURL": Check.filled(self.config.getQueueTimeoutUrl(), "Queue timeout URL"),
+                "ResultURL": Check.filled(self.config.getResultUrl(), "Result URL")
+            };
+        }
+        // "Occassion" is spelt as the API expects it.
+        protected fn addOccasion(data: HashMap<string, any>) {
+            if (self.occasion != "") { data.put("Occassion", Check.atMost(self.occasion, 100, "Occasion")); }
+        }
+    }
+}
