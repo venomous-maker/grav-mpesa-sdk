@@ -1,0 +1,19 @@
+# Changelog
+
+Every release of grav-mpesa-sdk, newest first. Each is a `vX.Y.Z` tag with a GitHub
+release carrying its section; the `grav` line in `grav.toml` says which
+compiler versions it builds with.
+
+## Unreleased
+
+The first release: Safaricom's Daraja APIs for Grav, ported from the PHP
+`kemboielvis/mpesa-sdk-php`.
+
+- Taking money: STK push and its query, C2B (register, simulate), QR codes,
+  Bonga points, and the pull API.
+- Sending money: B2C (v3, with your own id for each payout), Pochi, B2B
+  (paybill, till, B2C top-up, tax, express checkout) and reversals.
+- Transaction status, account balance, customer checks, bundles and IoT SIMs.
+- Readers for what Safaricom posts back: STK, C2B and result callbacks.
+- `MpesaException.uncertain` says when a payout may have gone through although no
+  answer came, so that it is asked about and not sent twice.
