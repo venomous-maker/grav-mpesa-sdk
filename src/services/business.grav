@@ -2,6 +2,7 @@
 // reversals, transaction status and balances. Daraja only takes the request; the
 // outcome is posted to the result URL (ResultCallback reads it).
 import "std"
+import "../types.grav"
 import "../config.grav"
 import "../client.grav"
 import "../security.grav"
@@ -26,14 +27,10 @@ namespace mpesa {
 
     class B2cService extends InitiatedService {
         constructor(c: MpesaClient) { super(c) }
-        // `command`: BusinessPayment, SalaryPayment or PromotionPayment. Keep `originatorId`
-        // (yours, unique): the result carries it, and Daraja refuses the same one twice.
+        // Keep `originatorId` (yours, unique): the result carries it, and Daraja refuses the same one twice.
         fn pay(phone: string, shillings: long, remarks: string = "", occasion: string = "", originatorId: string = "",
-               command: string = "BusinessPayment", resultUrl: string = "") -> MpesaResponse {
-            if (command != "BusinessPayment" && command != "SalaryPayment" && command != "PromotionPayment") {
-                throw new MpesaArgumentException("Unknown B2C command " + command);
-            }
-            let body = self.base(command, remarks, resultUrl, "InitiatorName");
+               command: B2cCommand = B2cCommand.BusinessPayment, resultUrl: string = "") -> MpesaResponse {
+            let body = self.base(str(command), remarks, resultUrl, "InitiatorName");
             body.put("OriginatorConversationID", originatorId == "" ? Uuid.v4() : originatorId);
             body.put("Amount", Check.amount(shillings, 10, 250000));
             body.put("PartyA", self.shortCode());
@@ -43,7 +40,7 @@ namespace mpesa {
         }
         // Pays a Pochi la Biashara wallet.
         fn pochi(phone: string, shillings: long, remarks: string, occasion: string = "", originatorId: string = "", resultUrl: string = "") -> MpesaResponse {
-            let body = self.base("BusinessPayToPochi", remarks, resultUrl, "InitiatorName");
+            let body = self.base(str(InitiatorCommand.BusinessPayToPochi), remarks, resultUrl, "InitiatorName");
             body.put("OriginatorConversationID", originatorId == "" ? Uuid.v4() : originatorId);
             body.put("Amount", Check.amount(shillings, 10, 250000));
             body.put("PartyA", self.shortCode());
@@ -55,12 +52,12 @@ namespace mpesa {
 
     class B2bService extends InitiatedService {
         constructor(c: MpesaClient) { super(c) }
-        private fn send(command: string, to: string, shillings: long, account: string, remarks: string, requester: string, resultUrl: string, path: string) -> MpesaResponse {
-            let body = self.base(command, remarks, resultUrl);
+        private fn send(command: B2bCommand, to: string, shillings: long, account: string, remarks: string, requester: string, resultUrl: string, path: string) -> MpesaResponse {
+            let body = self.base(str(command), remarks, resultUrl);
             let ref = Check.filled(account, "Account reference");
             if (Str.length(ref) > 13) { throw new MpesaArgumentException("The account reference is at most 13 characters"); }
-            body.put("SenderIdentifierType", "4");
-            body.put("RecieverIdentifierType", "4");
+            body.put("SenderIdentifierType", PartyTypes.code(PartyType.ShortCode));
+            body.put("RecieverIdentifierType", PartyTypes.code(PartyType.ShortCode));
             body.put("Amount", Check.amount(shillings));
             body.put("PartyA", self.shortCode());
             body.put("PartyB", Check.filled(to, "Receiving shortcode"));
@@ -69,18 +66,18 @@ namespace mpesa {
             return self.client.post(path, body);
         }
         fn payBill(paybill: string, shillings: long, account: string, remarks: string = "", requester: string = "", resultUrl: string = "") -> MpesaResponse {
-            return self.send("BusinessPayBill", paybill, shillings, account, remarks, requester, resultUrl, "/mpesa/b2b/v1/paymentrequest");
+            return self.send(B2bCommand.BusinessPayBill, paybill, shillings, account, remarks, requester, resultUrl, "/mpesa/b2b/v1/paymentrequest");
         }
         fn buyGoods(till: string, shillings: long, account: string, remarks: string = "", requester: string = "", resultUrl: string = "") -> MpesaResponse {
-            return self.send("BusinessBuyGoods", till, shillings, account, remarks, requester, resultUrl, "/mpesa/b2b/v1/paymentrequest");
+            return self.send(B2bCommand.BusinessBuyGoods, till, shillings, account, remarks, requester, resultUrl, "/mpesa/b2b/v1/paymentrequest");
         }
         // Moves money to a B2C shortcode, to pay people from.
         fn topUpB2c(shortCode: string, shillings: long, account: string, remarks: string = "", requester: string = "", resultUrl: string = "") -> MpesaResponse {
-            return self.send("BusinessPayToBulk", shortCode, shillings, account, remarks, requester, resultUrl, "/mpesa/b2b/v1/paymentrequest");
+            return self.send(B2bCommand.BusinessPayToBulk, shortCode, shillings, account, remarks, requester, resultUrl, "/mpesa/b2b/v1/paymentrequest");
         }
         // Pays KRA for a payment registration number (PRN).
         fn payTax(prn: string, shillings: long, remarks: string = "", resultUrl: string = "") -> MpesaResponse {
-            return self.send("PayTaxToKRA", "572572", shillings, prn, remarks, "", resultUrl, "/mpesa/b2b/v1/remittax");
+            return self.send(B2bCommand.PayTaxToKRA, "572572", shillings, prn, remarks, "", resultUrl, "/mpesa/b2b/v1/remittax");
         }
         // Asks a merchant's till to approve paying yours (USSD push). `requestId` comes back in the callback.
         fn expressCheckout(merchantTill: string, shillings: long, reference: string, partnerName: string, callbackUrl: string, requestId: string = "") -> MpesaResponse {
@@ -94,13 +91,13 @@ namespace mpesa {
 
     class ReversalService extends InitiatedService {
         constructor(c: MpesaClient) { super(c) }
-        // Sends a payment back to who made it. `party`: 1 phone, 2 till, 4 or 11 shortcode.
-        fn reverse(transactionId: string, shillings: long, remarks: string, occasion: string = "", party: string = "11", resultUrl: string = "") -> MpesaResponse {
-            let body = self.base("TransactionReversal", remarks, resultUrl);
+        // Sends a payment back to who made it. `party`: what received it.
+        fn reverse(transactionId: string, shillings: long, remarks: string, occasion: string = "", party: PartyType = PartyType.Organization, resultUrl: string = "") -> MpesaResponse {
+            let body = self.base(str(InitiatorCommand.TransactionReversal), remarks, resultUrl);
             body.put("TransactionID", Check.filled(transactionId, "Transaction id"));
             body.put("Amount", Check.amount(shillings));
             body.put("ReceiverParty", self.shortCode());
-            body.put("RecieverIdentifierType", party);
+            body.put("RecieverIdentifierType", PartyTypes.code(party));
             body.put("Occasion", Check.limit(occasion, 100));
             return self.client.post("/mpesa/reversal/v1/request", body);
         }
@@ -112,18 +109,18 @@ namespace mpesa {
         // originator conversation id of the request. Ask this before paying again.
         fn status(transactionId: string, originatorId: string = "", remarks: string = "", resultUrl: string = "") -> MpesaResponse {
             if (transactionId == "" && originatorId == "") { throw new MpesaArgumentException("Give a transaction id or an originator conversation id"); }
-            let body = self.base("TransactionStatusQuery", remarks, resultUrl);
+            let body = self.base(str(InitiatorCommand.TransactionStatusQuery), remarks, resultUrl);
             if (transactionId != "") { body.put("TransactionID", transactionId); }
             if (originatorId != "") { body.put("OriginatorConversationID", originatorId); }
             body.put("PartyA", self.shortCode());
-            body.put("IdentifierType", "4");
+            body.put("IdentifierType", PartyTypes.code(PartyType.ShortCode));
             body.put("Occasion", "");
             return self.client.post("/mpesa/transactionstatus/v1/query", body);
         }
         fn balance(remarks: string = "", resultUrl: string = "") -> MpesaResponse {
-            let body = self.base("AccountBalance", remarks, resultUrl);
+            let body = self.base(str(InitiatorCommand.AccountBalance), remarks, resultUrl);
             body.put("PartyA", self.shortCode());
-            body.put("IdentifierType", "4");
+            body.put("IdentifierType", PartyTypes.code(PartyType.ShortCode));
             return self.client.post("/mpesa/accountbalance/v1/query", body);
         }
     }
