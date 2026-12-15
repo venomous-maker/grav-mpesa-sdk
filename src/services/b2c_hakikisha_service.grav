@@ -1,0 +1,48 @@
+// b2c_hakikisha_service.grav — the name a number is registered in, before paying it.
+import "std"
+import "../config.grav"
+import "../client.grav"
+import "base_service.grav"
+
+namespace mpesa {
+
+    class B2cHakikishaService extends BaseService {
+        private phoneNumber: string = ""
+        private requestId: string = ""
+        private sentRequestId: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setPhoneNumber(phoneNumber: string) -> B2cHakikishaService { self.phoneNumber = self.cleanPhoneNumber(phoneNumber); return self; }
+        fn setShortCode(shortCode: string) -> B2cHakikishaService { self.config.setBusinessCode(shortCode); return self; }
+        fn setRequestId(id: string) -> B2cHakikishaService { self.requestId = id; return self; }
+        fn getRequestId() -> string { return self.sentRequestId; }
+
+        fn lookup() -> B2cHakikishaService {
+            let body: HashMap<string, any> = { "msisdn": Check.filled(self.phoneNumber, "Phone number") as any, "shortcode": self.businessCode() };
+            self.sentRequestId = self.requestId == "" ? self.generateUuid() : self.requestId;
+            let header: HashMap<string, any> = { "requestID": self.sentRequestId as any, "timestamp": str(DateTime.now().unix()) };
+            return self.post({ "header": header as any, "body": body }, "/mpesa/b2c/hakikisha/v1/hakikisha");
+        }
+        fn isFound() -> bool { return self.response != null && self.response.header("status") == "200" && JsonText.part(self.response.part("body"), "firstName") != null; }
+        // firstName, middleName, lastName; null when nobody was found.
+        fn getCustomer() -> HashMap<string, string> {
+            if (!self.isFound()) { return null; }
+            let out = new HashMap<string, string>();
+            for (k in ["firstName", "middleName", "lastName"]) { out.put(k, self.response.body(k)); }
+            return out;
+        }
+        fn getCustomerName() -> string? {
+            let c = self.getCustomer();
+            if (c == null) { return null; }
+            let names: Array<string> = [];
+            for (k in ["firstName", "middleName", "lastName"]) { if (c.get(k) != "") { names.push(c.get(k)); } }
+            return names.join(" ");
+        }
+        fn getErrorMessage() -> string? {
+            if (self.response == null || self.isFound()) { return null; }
+            let m = self.response.body("message");
+            if (m == "") { m = self.response.header("message"); }
+            return m == "" ? "Customer lookup failed" : m;
+        }
+    }
+}
