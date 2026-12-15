@@ -1,0 +1,40 @@
+// business_to_pochi_service.grav — pays a Pochi la Biashara wallet.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "initiator_service.grav"
+
+namespace mpesa {
+
+    class BusinessToPochiService extends InitiatorService {
+        static readonly MIN_AMOUNT: long = 10
+        static readonly MAX_AMOUNT: long = 250000
+        private originatorConversationId: string = ""
+        private sentOriginatorConversationId: string = ""
+        private amount: long = 0
+        private phoneNumber: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setOriginatorConversationId(id: string) -> BusinessToPochiService { self.originatorConversationId = id; return self; }
+        // The one last sent.
+        fn getOriginatorConversationId() -> string { return self.sentOriginatorConversationId; }
+        fn setAmount(amount: long) -> BusinessToPochiService { self.amount = amount; return self; }
+        fn setPhoneNumber(phoneNumber: string) -> BusinessToPochiService { self.phoneNumber = self.cleanPhoneNumber(phoneNumber); return self; }
+
+        fn pay() -> BusinessToPochiService {
+            let data = self.request(str(InitiatorCommand.BusinessPayToPochi), "InitiatorName");
+            if (self.amount < BusinessToPochiService.MIN_AMOUNT || self.amount > BusinessToPochiService.MAX_AMOUNT) {
+                throw new MpesaArgumentException("Amount must be between ${BusinessToPochiService.MIN_AMOUNT} and ${BusinessToPochiService.MAX_AMOUNT}");
+            }
+            if (Str.length(self.remarks) < 2) { throw new MpesaArgumentException("Remarks must be between 2 and 100 characters"); }
+            data.put("Amount", self.amount);
+            data.put("PartyA", self.businessCode());
+            data.put("PartyB", Check.filled(self.phoneNumber, "Phone number"));
+            self.addOccasion(data);
+            self.sentOriginatorConversationId = self.originatorConversationId == "" ? self.generateUuid() : self.originatorConversationId;
+            data.put("OriginatorConversationID", self.sentOriginatorConversationId);
+            return self.post(data, "/mpesa/b2pochi/v1/paymentrequest");
+        }
+    }
+}
