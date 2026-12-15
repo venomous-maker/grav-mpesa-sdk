@@ -1,0 +1,36 @@
+// mobile_number_validation_service.grav — whether a number is registered to an ID.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "base_service.grav"
+
+namespace mpesa {
+
+    class MobileNumberValidationService extends BaseService {
+        private requestRefId: string = ""
+        private sentRequestRefId: string = ""
+        private phoneNumber: string = ""
+        private idType: IdType = IdType.National
+        private idNumber: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setRequestRefId(id: string) -> MobileNumberValidationService { self.requestRefId = id; return self; }
+        fn getRequestRefId() -> string { return self.sentRequestRefId; }
+        fn setShortCode(shortCode: string) -> MobileNumberValidationService { self.config.setBusinessCode(shortCode); return self; }
+        fn setPhoneNumber(phoneNumber: string) -> MobileNumberValidationService { self.phoneNumber = self.cleanPhoneNumber(phoneNumber); return self; }
+        fn setIdType(type: IdType) -> MobileNumberValidationService { self.idType = type; return self; }
+        fn setIdNumber(number: string) -> MobileNumberValidationService { self.idNumber = Str.trim(number); return self; }
+
+        fn validate() -> MobileNumberValidationService {
+            let data: HashMap<string, any> = {
+                "shortCode": self.businessCode() as any, "msisdn": Check.filled(self.phoneNumber, "Phone number"),
+                "idType": Codes.idType(self.idType), "idNumber": Check.filled(self.idNumber, "ID number")
+            };
+            self.sentRequestRefId = self.requestRefId == "" ? self.generateUuid() : self.requestRefId;
+            data.put("requestRefID", self.sentRequestRefId);
+            return self.post(data, "/v1/KYC-validation/validateID");
+        }
+        fn isMatch() -> bool { return self.response != null && Str.lower(self.response.text("status")) == "true"; }
+    }
+}
