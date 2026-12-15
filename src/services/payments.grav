@@ -23,7 +23,7 @@ namespace mpesa {
             return Base64.encode(self.shortCode() + Check.filled(self.config().passkey, "Passkey") + stamp);
         }
         // Asks `phone` to approve paying the configured paybill, or the till (MpesaConfig.withTill).
-        fn push(phone: string, shillings: long, reference: string, description: string, callbackUrl: string) -> MpesaResponse {
+        fn push(phone: string, amount: long, reference: string, description: string, callbackUrl: string) -> MpesaResponse {
             let msisdn = Check.msisdn(phone);
             let at = self.stamp();
             let type = self.config().transactionType;
@@ -31,7 +31,7 @@ namespace mpesa {
             return self.client.post("/mpesa/stkpush/v1/processrequest", {
                 "BusinessShortCode": self.shortCode() as any, "Password": self.password(at), "Timestamp": at,
                 "TransactionType": str(type),
-                "Amount": Check.amount(shillings), "PartyA": msisdn, "PartyB": to, "PhoneNumber": msisdn,
+                "Amount": Check.amount(amount), "PartyA": msisdn, "PartyB": to, "PhoneNumber": msisdn,
                 "CallBackURL": Check.url(callbackUrl, "Callback URL"),
                 "AccountReference": Check.limit(Check.filled(reference, "Account reference"), 12),
                 "TransactionDesc": Check.limit(description == "" ? reference : description, 13)
@@ -57,9 +57,9 @@ namespace mpesa {
             });
         }
         // Sandbox only.
-        fn simulate(phone: string, shillings: long, account: string, type: TransactionType = TransactionType.CustomerPayBillOnline) -> MpesaResponse {
+        fn simulate(phone: string, amount: long, account: string, type: TransactionType = TransactionType.CustomerPayBillOnline) -> MpesaResponse {
             return self.client.post("/mpesa/c2b/v1/simulate", {
-                "ShortCode": self.shortCode() as any, "CommandID": str(type), "Amount": Check.amount(shillings), "Msisdn": Check.msisdn(phone), "BillRefNumber": account
+                "ShortCode": self.shortCode() as any, "CommandID": str(type), "Amount": Check.amount(amount), "Msisdn": Check.msisdn(phone), "BillRefNumber": account
             });
         }
     }
@@ -67,10 +67,10 @@ namespace mpesa {
     class QrService extends MpesaService {
         constructor(c: MpesaClient) { super(c) }
         // The answer's QRCode is a base64 PNG.
-        fn generate(merchant: string, reference: string, shillings: long, kind: QrKind = QrKind.PB, party: string = "", size: int = 300) -> MpesaResponse {
+        fn generate(merchant: string, reference: string, amount: long, kind: QrKind = QrKind.PB, party: string = "", size: int = 300) -> MpesaResponse {
             return self.client.post("/mpesa/qrcode/v1/generate", {
                 "MerchantName": Check.filled(merchant, "Merchant name") as any, "RefNo": Check.filled(reference, "Reference"),
-                "Amount": Check.amount(shillings), "TrxCode": str(kind), "CPI": self.shortCode(party), "Size": str(size)
+                "Amount": Check.amount(amount), "TrxCode": str(kind), "CPI": self.shortCode(party), "Size": str(size)
             });
         }
     }
@@ -79,17 +79,17 @@ namespace mpesa {
         // Shillings a point is worth, in hundredths of a shilling.
         public centsPerPoint: int = 20
         constructor(c: MpesaClient) { super(c) }
-        fn pointsFor(shillings: long) -> long {
-            return (shillings * 100 + (self.centsPerPoint as long) - 1) / self.centsPerPoint;
+        fn pointsFor(amount: long) -> long {
+            return (amount * 100 + (self.centsPerPoint as long) - 1) / self.centsPerPoint;
         }
         fn worth(points: long) -> MpesaResponse {
             return self.client.post("/v1/lipa/na/bonga/calculate-points", { "points": Check.amount(points) as any, "conversionRate": self.rate() });
         }
         // The customer confirms on their phone; the money arrives as a C2B confirmation.
-        fn redeem(phone: string, shillings: long, account: string, points: long = 0) -> MpesaResponse {
-            Check.amount(shillings);
+        fn redeem(phone: string, amount: long, account: string, points: long = 0) -> MpesaResponse {
+            Check.amount(amount);
             return self.client.post("/v1/lipa/na/bonga/redeem-paybill", {
-                "msisdn": Check.msisdn(phone) as any, "points": points > 0 ? points : self.pointsFor(shillings), "amount": shillings,
+                "msisdn": Check.msisdn(phone) as any, "points": points > 0 ? points : self.pointsFor(amount), "amount": amount,
                 "shortCode": self.shortCode(), "accountNumber": Check.filled(account, "Account number"), "conversionRate": self.rate()
             });
         }
