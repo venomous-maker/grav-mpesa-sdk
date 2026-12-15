@@ -22,14 +22,16 @@ namespace mpesa {
         private fn password(stamp: string) -> string {
             return Base64.encode(self.shortCode() + Check.filled(self.config().passkey, "Passkey") + stamp);
         }
-        // Asks `phone` to approve paying. With `till` (Buy Goods) the money goes to that till.
+        // Asks `phone` to approve paying the configured paybill or till; `till` names another till for this one.
         fn push(phone: string, shillings: long, reference: string, description: string, callbackUrl: string, till: string = "") -> MpesaResponse {
             let msisdn = Check.msisdn(phone);
             let at = self.stamp();
+            let goods = till != "" || self.config().transactionType == TransactionType.CustomerBuyGoodsOnline;
+            let to = !goods ? self.shortCode() : Check.filled(till != "" ? till : self.config().till, "Till");
             return self.client.post("/mpesa/stkpush/v1/processrequest", {
                 "BusinessShortCode": self.shortCode() as any, "Password": self.password(at), "Timestamp": at,
-                "TransactionType": str(till == "" ? TransactionType.CustomerPayBillOnline : TransactionType.CustomerBuyGoodsOnline),
-                "Amount": Check.amount(shillings), "PartyA": msisdn, "PartyB": till == "" ? self.shortCode() : till, "PhoneNumber": msisdn,
+                "TransactionType": str(goods ? TransactionType.CustomerBuyGoodsOnline : TransactionType.CustomerPayBillOnline),
+                "Amount": Check.amount(shillings), "PartyA": msisdn, "PartyB": to, "PhoneNumber": msisdn,
                 "CallBackURL": Check.url(callbackUrl, "Callback URL"),
                 "AccountReference": Check.limit(Check.filled(reference, "Account reference"), 12),
                 "TransactionDesc": Check.limit(description == "" ? reference : description, 13)
