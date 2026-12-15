@@ -24,7 +24,7 @@ namespace mpesa {
             if (self.transactionId != "") { data.put("TransactionID", self.transactionId); }
             if (self.originatorConversationId != "") { data.put("OriginatorConversationID", self.originatorConversationId); }
             data.put("PartyA", self.businessCode());
-            data.put("IdentifierType", Codes.identifier(self.identifierType));
+            data.put("IdentifierType", MpesaCodes.identifier(self.identifierType));
             data.put("Occassion", self.occasion);
             return self.post(data, "/mpesa/transactionstatus/v1/query");
         }
