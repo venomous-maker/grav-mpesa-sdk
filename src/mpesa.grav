@@ -1,32 +1,80 @@
-// mpesa.grav — the way in:
+// mpesa.grav — the way in, as in the PHP SDK:
 //
-//     let m = new Mpesa(new MpesaConfig(key, secret).withShortCode("174379", passkey))
-//     let r = m.stk().push("0712345678", 100, "ORD-1", "Order", "https://shop.example/stk")
-//     r.checkoutRequestId()
+//     let mpesa = new Mpesa(key, secret).setBusinessCode("174379").setPassKey(passkey)
+//     let stk = mpesa.stk().setAmount(100).setPhoneNumber("0712345678")
+//         .setCallbackUrl("https://shop.example/stk").setAccountReference("ORD-1").push()
+//     stk.getCheckoutRequestId()
 import "std"
+import "types.grav"
 import "config.grav"
 import "client.grav"
-import "services/payments.grav"
-import "services/business.grav"
-import "services/customer.grav"
-import "services/iot.grav"
+import "services/stk_service.grav"
+import "services/customer_to_business_service.grav"
+import "services/business_to_customer_service.grav"
+import "services/account_balance_service.grav"
+import "services/transaction_status_service.grav"
+import "services/reversal_service.grav"
+import "services/b2b_express_checkout_service.grav"
+import "services/dynamic_qr_service.grav"
+import "services/tax_remittance_service.grav"
+import "services/pull_transactions_service.grav"
+import "services/b2b_payment_service.grav"
+import "services/business_to_pochi_service.grav"
+import "services/b2c_hakikisha_service.grav"
+import "services/mobile_number_validation_service.grav"
+import "services/mobile_data_bundles_service.grav"
+import "services/iot_sim_service.grav"
+import "services/age_on_network_service.grav"
+import "services/lipa_na_bonga_service.grav"
 
 namespace mpesa {
 
     class Mpesa {
-        public client: MpesaClient
-        constructor(config: MpesaConfig, tokens: TokenStore = null) { self.client = new MpesaClient(config, tokens) }
-        fn stk() -> StkService { return new StkService(self.client); }
-        fn c2b() -> C2bService { return new C2bService(self.client); }
-        fn qr() -> QrService { return new QrService(self.client); }
-        fn bonga() -> BongaService { return new BongaService(self.client); }
-        fn pull() -> PullService { return new PullService(self.client); }
-        fn b2c() -> B2cService { return new B2cService(self.client); }
-        fn b2b() -> B2bService { return new B2bService(self.client); }
-        fn reversal() -> ReversalService { return new ReversalService(self.client); }
-        fn query() -> QueryService { return new QueryService(self.client); }
-        fn customer() -> CustomerService { return new CustomerService(self.client); }
-        fn bundles() -> BundleService { return new BundleService(self.client); }
-        fn iot(vpnGroup: string, username: string) -> IotService { return new IotService(self.client, vpnGroup, username); }
+        private config: MpesaConfig
+        private tokens: TokenStore
+        private client: MpesaClient
+        // `environment`: sandbox or live. `tokens`: where access tokens are kept (memory, when not given).
+        constructor(consumerKey: string = "", consumerSecret: string = "", environment: string = "sandbox", tokens: TokenStore = null) {
+            self.tokens = tokens == null ? new MemoryTokenStore() as TokenStore : tokens;
+            self.config = new MpesaConfig(consumerKey, consumerSecret, environment);
+            self.client = new MpesaClient(self.config, self.tokens);
+        }
+        fn setConfig(config: MpesaConfig) -> Mpesa { self.config = config; self.client = new MpesaClient(config, self.tokens); return self; }
+        fn getConfig() -> MpesaConfig { return self.config; }
+        // Another app's credentials, with everything else as it is.
+        fn setCredentials(consumerKey: string, consumerSecret: string, environment: string = "sandbox") -> Mpesa {
+            return self.setConfig(self.config.withCredentials(consumerKey, consumerSecret, environment));
+        }
+        fn setTokenStore(tokens: TokenStore) -> Mpesa { self.tokens = tokens; return self.setConfig(self.config); }
+        fn clearTokenCache() -> Mpesa { self.client.clearTokenCache(); return self; }
+        fn setBusinessCode(code: string) -> Mpesa { self.config.setBusinessCode(code); return self; }
+        fn setPassKey(key: string) -> Mpesa { self.config.setPassKey(key); return self; }
+        fn setTransactionType(type: TransactionType) -> Mpesa { self.config.setTransactionType(type); return self; }
+        fn setPartyB(partyB: string) -> Mpesa { self.config.setPartyB(partyB); return self; }
+        fn setCertificate(certificate: string) -> Mpesa { self.config.setCertificate(certificate); return self; }
+        // Already encrypted. (getConfig().setSecurityCredential encrypts a password.)
+        fn setSecurityCredential(credential: string) -> Mpesa { self.config.overrideSecurityCredential(credential); return self; }
+        fn setTimeout(seconds: int) -> Mpesa { self.config.setTimeout(seconds); return self; }
+
+        fn stk() -> StkService { return new StkService(self.config.copy(), self.client); }
+        fn customerToBusiness() -> CustomerToBusinessService { return new CustomerToBusinessService(self.config.copy(), self.client); }
+        fn businessToCustomer() -> BusinessToCustomerService { return new BusinessToCustomerService(self.config.copy(), self.client); }
+        fn accountBalance() -> AccountBalanceService { return new AccountBalanceService(self.config.copy(), self.client); }
+        fn transactionStatus() -> TransactionStatusService { return new TransactionStatusService(self.config.copy(), self.client); }
+        fn reversal() -> ReversalService { return new ReversalService(self.config.copy(), self.client); }
+        fn b2bExpressCheckout() -> B2bExpressCheckoutService { return new B2bExpressCheckoutService(self.config.copy(), self.client); }
+        fn dynamicQr() -> DynamicQrService { return new DynamicQrService(self.config.copy(), self.client); }
+        fn taxRemittance() -> TaxRemittanceService { return new TaxRemittanceService(self.config.copy(), self.client); }
+        fn pullTransactions() -> PullTransactionsService { return new PullTransactionsService(self.config.copy(), self.client); }
+        fn businessPayBill() -> BusinessPayBillService { return new BusinessPayBillService(self.config.copy(), self.client); }
+        fn businessBuyGoods() -> BusinessBuyGoodsService { return new BusinessBuyGoodsService(self.config.copy(), self.client); }
+        fn b2cAccountTopUp() -> B2cAccountTopUpService { return new B2cAccountTopUpService(self.config.copy(), self.client); }
+        fn businessToPochi() -> BusinessToPochiService { return new BusinessToPochiService(self.config.copy(), self.client); }
+        fn b2cHakikisha() -> B2cHakikishaService { return new B2cHakikishaService(self.config.copy(), self.client); }
+        fn mobileNumberValidation() -> MobileNumberValidationService { return new MobileNumberValidationService(self.config.copy(), self.client); }
+        fn mobileDataBundles() -> MobileDataBundlesService { return new MobileDataBundlesService(self.config.copy(), self.client); }
+        fn iotSim() -> IotSimService { return new IotSimService(self.config.copy(), self.client); }
+        fn ageOnNetwork() -> AgeOnNetworkService { return new AgeOnNetworkService(self.config.copy(), self.client); }
+        fn lipaNaBonga() -> LipaNaBongaService { return new LipaNaBongaService(self.config.copy(), self.client); }
     }
 }
