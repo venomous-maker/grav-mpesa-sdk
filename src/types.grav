@@ -28,7 +28,7 @@ namespace mpesa {
 
     enum PaymentMode { Airtime, Mpesa }
 
-    class Codes {
+    class MpesaCodes {
         static fn identifier(t: IdentifierType) -> string { return str(int(t)); }
         static fn idType(t: IdType) -> string { return "0" + str(int(t)); }
         static fn paymentMode(m: PaymentMode) -> string { return m == PaymentMode.Airtime ? "airtime" : "m-pesa"; }
