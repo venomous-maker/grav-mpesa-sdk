@@ -1,0 +1,120 @@
+// callbacks.grav — reads what Safaricom posts back.
+import "std"
+import "client.grav"
+
+namespace mpesa {
+
+    // An STK push's outcome.
+    class StkCallback {
+        public merchantRequestId: string = ""
+        public checkoutRequestId: string = ""
+        public resultCode: int = -1
+        public resultDesc: string = ""
+        public receipt: string = ""
+        public amount: string = ""                // as sent ("100" or "100.00")
+        public phone: string = ""
+        public paidAt: string = ""                // YYYYMMDDHHMMSS
+        fn paid() -> bool { return self.resultCode == 0; }
+        fn cancelled() -> bool { return self.resultCode == 1032; }
+
+        // Null when it is not an STK callback.
+        static fn parse(j: JsonValue) -> StkCallback {
+            if (j == null || !j.isObject() || !j.has("Body") || !j["Body"].isObject() || !j["Body"].has("stkCallback")) { return null; }
+            let c = j["Body"]["stkCallback"];
+            let out = new StkCallback();
+            out.merchantRequestId = JsonText.of(c, "MerchantRequestID");
+            out.checkoutRequestId = JsonText.of(c, "CheckoutRequestID");
+            out.resultCode = Integer.parseOr(JsonText.of(c, "ResultCode"), -1);
+            out.resultDesc = JsonText.of(c, "ResultDesc");
+            if (c.has("CallbackMetadata") && c["CallbackMetadata"].isObject() && c["CallbackMetadata"].has("Item")) {
+                for (item in c["CallbackMetadata"]["Item"].asArray()) {
+                    let v = JsonText.of(item, "Value");
+                    switch (JsonText.of(item, "Name")) {
+                        case "MpesaReceiptNumber": out.receipt = v
+                        case "Amount": out.amount = v
+                        case "PhoneNumber": out.phone = v
+                        case "TransactionDate": out.paidAt = v
+                        default: {}
+                    }
+                }
+            }
+            return out;
+        }
+    }
+
+    // Money paid to the paybill or till (validation and confirmation send the same).
+    class C2bCallback {
+        public transId: string = ""
+        public transTime: string = ""
+        public amount: string = ""
+        public shortCode: string = ""
+        public account: string = ""
+        public phone: string = ""                 // (Safaricom masks or hashes it)
+        public payer: string = ""
+        static fn parse(j: JsonValue) -> C2bCallback {
+            if (j == null || JsonText.of(j, "TransID") == "") { return null; }
+            let out = new C2bCallback();
+            out.transId = JsonText.of(j, "TransID");
+            out.transTime = JsonText.of(j, "TransTime");
+            out.amount = JsonText.of(j, "TransAmount");
+            out.shortCode = JsonText.of(j, "BusinessShortCode");
+            out.account = Str.upper(Str.trim(JsonText.of(j, "BillRefNumber")));
+            out.phone = JsonText.of(j, "MSISDN");
+            let name = JsonText.of(j, "FirstName") + " " + JsonText.of(j, "MiddleName") + " " + JsonText.of(j, "LastName");
+            out.payer = Str.trim(Str.replace(name, "  ", " "));
+            return out;
+        }
+    }
+
+    // The outcome of B2C, B2B, a reversal, a status query or a balance query.
+    class ResultCallback {
+        public resultCode: int = -1
+        public resultDesc: string = ""
+        public originatorConversationId: string = ""
+        public conversationId: string = ""
+        public transactionId: string = ""
+        public parameters: HashMap<string, string> = new HashMap<string, string>()
+        fn successful() -> bool { return self.resultCode == 0; }
+        fn parameter(name: string) -> string { return self.parameters.containsKey(name) ? self.parameters.get(name) : ""; }
+
+        static fn parse(j: JsonValue) -> ResultCallback {
+            if (j == null || !j.isObject() || !j.has("Result") || !j["Result"].isObject()) { return null; }
+            let r = j["Result"];
+            let out = new ResultCallback();
+            out.resultCode = Integer.parseOr(JsonText.of(r, "ResultCode"), -1);
+            out.resultDesc = JsonText.of(r, "ResultDesc");
+            out.originatorConversationId = JsonText.of(r, "OriginatorConversationID");
+            out.conversationId = JsonText.of(r, "ConversationID");
+            out.transactionId = JsonText.of(r, "TransactionID");
+            if (r.has("ResultParameters") && r["ResultParameters"].isObject() && r["ResultParameters"].has("ResultParameter")) {
+                let p = r["ResultParameters"]["ResultParameter"];
+                if (p.isArray()) { for (one in p.asArray()) { out.parameters.put(JsonText.of(one, "Key"), JsonText.of(one, "Value")); } }
+                else { out.parameters.put(JsonText.of(p, "Key"), JsonText.of(p, "Value")); }      // (a single one comes bare)
+            }
+            return out;
+        }
+        // The accounts of a balance query: "Working Account|KES|700.00|700.00|0.00|0.00&…".
+        fn balances() -> Array<MpesaBalance> {
+            let out: Array<MpesaBalance> = [];
+            for (row in Str.split(self.parameter("AccountBalance"), "&")) {
+                let p = Str.split(row, "|");
+                if (p.size() >= 3) {
+                    out.push(new MpesaBalance(p[0], p[1], p[2], p.size() > 3 ? p[3] : p[2], p.size() > 4 ? p[4] : "0", p.size() > 5 ? p[5] : "0"));
+                }
+            }
+            return out;
+        }
+    }
+
+    class MpesaBalance {
+        public account: string
+        public currency: string
+        public current: string
+        public available: string
+        public reserved: string
+        public uncleared: string
+        constructor(a: string, c: string, cur: string, avail: string, res: string, uncl: string) {
+            self.account = a; self.currency = c; self.current = cur; self.available = avail; self.reserved = res; self.uncleared = uncl;
+        }
+    }
+}
