@@ -81,7 +81,7 @@ namespace mpesa {
         fn getCertificate() -> string { return self.certificate; }
         // Safaricom's certificate: PEM text, or the path of a PEM file.
         fn setCertificate(certificate: string) -> MpesaConfig {
-            let c = Check.filled(certificate, "Certificate");
+            let c = MpesaCheck.filled(certificate, "Certificate");
             if (!Str.contains(c, "-----BEGIN")) {
                 let f = new File(c);
                 if (!f.exists()) { throw new MpesaArgumentException("Unable to read certificate file: " + c); }
@@ -104,7 +104,7 @@ namespace mpesa {
         }
         // One already encrypted, as the Daraja portal gives it.
         fn overrideSecurityCredential(credential: string) -> MpesaConfig {
-            self.securityCredential = Check.filled(credential, "Security credential"); return self;
+            self.securityCredential = MpesaCheck.filled(credential, "Security credential"); return self;
         }
         fn getQueueTimeoutUrl() -> string { return self.queueTimeoutUrl; }
         fn setQueueTimeoutUrl(url: string) -> MpesaConfig { self.queueTimeoutUrl = url; return self; }
@@ -125,7 +125,7 @@ namespace mpesa {
     }
 
     // Argument checks.
-    class Check {
+    class MpesaCheck {
         static fn filled(value: string, what: string) -> string {
             let v = Str.trim(value);
             if (v == "") { throw new MpesaArgumentException(what + " is required"); }
