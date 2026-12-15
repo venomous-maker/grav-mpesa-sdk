@@ -1,0 +1,57 @@
+// lipa_na_bonga_service.grav — pays with Bonga points. The money arrives as a C2B confirmation.
+import "std"
+import "../config.grav"
+import "../client.grav"
+import "base_service.grav"
+
+namespace mpesa {
+
+    class LipaNaBongaService extends BaseService {
+        private phoneNumber: string = ""
+        private amount: long = 0
+        private points: long = 0
+        private conversionRate: double = 0.2
+        private accountNumber: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setPhoneNumber(phoneNumber: string) -> LipaNaBongaService { self.phoneNumber = self.cleanPhoneNumber(phoneNumber); return self; }
+        fn setAmount(amount: long) -> LipaNaBongaService { self.amount = Check.amount(amount); return self; }
+        // Worked out from the amount otherwise.
+        fn setPoints(points: long) -> LipaNaBongaService {
+            if (points < 1) { throw new MpesaArgumentException("Points must be greater than 0"); }
+            self.points = points;
+            return self;
+        }
+        // Shillings a point is worth.
+        fn setConversionRate(rate: double) -> LipaNaBongaService {
+            if (rate <= 0.0) { throw new MpesaArgumentException("Conversion rate must be greater than 0"); }
+            self.conversionRate = rate;
+            return self;
+        }
+        fn setShortCode(shortCode: string) -> LipaNaBongaService { self.config.setBusinessCode(shortCode); return self; }
+        fn setAccountNumber(number: string) -> LipaNaBongaService { self.accountNumber = number; return self; }
+
+        // What points are worth, as Safaricom says: getCalculatedAmount() after.
+        fn calculatePoints(points: long) -> LipaNaBongaService {
+            if (points < 1) { throw new MpesaArgumentException("Points must be greater than 0"); }
+            return self.post({ "points": str(points) as any }, "/v1/lipa/na/bonga/calculate-points");
+        }
+        // The customer confirms on their phone.
+        fn redeem() -> LipaNaBongaService {
+            let phone = Check.filled(self.phoneNumber, "Phone number");
+            if (self.amount == 0 && self.points == 0) { throw new MpesaArgumentException("Amount or points is required"); }
+            // Whichever is missing is filled in; points round up, so that they cover the amount.
+            let points = self.points > 0 ? self.points : Math.ceil(Float.round((self.amount as double) / self.conversionRate, 6)) as long;
+            let worth = self.amount > 0 ? self.amount as double : Float.round((self.points as double) * self.conversionRate, 2);
+            let whole = worth as long;
+            return self.post({
+                "msisdn": phone as any, "amount": (whole as double) == worth ? whole as any : worth as any, "bongaPoints": points, "conversionRate": self.conversionRate,
+                "shortCode": self.businessCode(), "accountNumber": Check.filled(self.accountNumber, "Account number")
+            }, "/v1/lipa/na/bonga/redeem-paybill");
+        }
+        fn isSuccessful() -> bool { return self.response != null && self.response.header("responseCode") == "200"; }
+        fn getCustomerMessage() -> string { return self.response == null ? "" : self.response.header("customerMessage"); }
+        // "" when there is none.
+        fn getCalculatedAmount() -> string { return self.response == null ? "" : self.response.body("amount"); }
+    }
+}
