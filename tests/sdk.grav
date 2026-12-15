@@ -98,3 +98,31 @@ test "callbacks" {
 test "points are rounded up" {
     assertEq(client().bonga().pointsFor(50), 250)
 }
+
+test "Daraja's words are sent as it spells them" {
+    Fetch.reset()
+    Fetch.fake("*oauth*", Fetch.response({"access_token": "T" as any, "expires_in": "3599"}, 200))
+    Fetch.fake("*/mpesa/*", Fetch.response({"ResponseCode": "0" as any}, 200))
+    let m = new Mpesa(new MpesaConfig("k", "s").withShortCode("600100", "pk").withCredential("api", "cred").withResultUrls("https://shop.test/r"))
+    let last = fn(name: string) -> string { let r = Fetch.recorded(); return r[r.size() - 1].field(name) }
+    m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk")
+    assertEq(last("TransactionType"), "CustomerPayBillOnline")
+    m.stk().push("0712345678", 1, "A", "B", "https://shop.test/stk", "5555")
+    assertEq(last("TransactionType") + " " + last("PartyB"), "CustomerBuyGoodsOnline 5555")
+    m.b2c().pay("0712345678", 100, "", "", "", B2cCommand.SalaryPayment)
+    assertEq(last("CommandID") + " " + last("Remarks"), "SalaryPayment SalaryPayment")
+    m.b2c().pay("0712345678", 100)
+    assertEq(last("CommandID"), "BusinessPayment")
+    m.b2b().payTax("PRN1", 100)
+    assertEq(last("CommandID") + " " + last("RecieverIdentifierType"), "PayTaxToKRA 4")
+    m.reversal().reverse("QK1", 100, "x")
+    assertEq(last("CommandID") + " " + last("RecieverIdentifierType"), "TransactionReversal 11")
+    m.reversal().reverse("QK1", 100, "x", "", PartyType.Till)
+    assertEq(last("RecieverIdentifierType"), "2")
+    m.query().balance()
+    assertEq(last("CommandID") + " " + last("IdentifierType"), "AccountBalance 4")
+    m.qr().generate("Shop", "R", 10, QrKind.BG)
+    assertEq(last("TrxCode"), "BG")
+    m.c2b().registerUrls("https://shop.test/c", "https://shop.test/v", ResponseType.Cancelled)
+    assertEq(last("ResponseType"), "Cancelled")
+}
