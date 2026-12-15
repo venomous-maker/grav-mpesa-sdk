@@ -1,0 +1,32 @@
+// transaction_status_service.grav — what became of a transaction. Ask this before paying again.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "initiator_service.grav"
+
+namespace mpesa {
+
+    class TransactionStatusService extends InitiatorService {
+        private transactionId: string = ""
+        private originatorConversationId: string = ""
+        private identifierType: IdentifierType = IdentifierType.ShortCode
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setTransactionId(transactionId: string) -> TransactionStatusService { self.transactionId = transactionId; return self; }
+        // For a request that got no receipt (not in the PHP SDK).
+        fn setOriginatorConversationId(id: string) -> TransactionStatusService { self.originatorConversationId = id; return self; }
+        fn setIdentifierType(type: IdentifierType) -> TransactionStatusService { self.identifierType = type; return self; }
+
+        fn checkTransactionStatus() -> TransactionStatusService {
+            if (self.transactionId == "" && self.originatorConversationId == "") { throw new MpesaArgumentException("Transaction ID or originator conversation ID is required"); }
+            let data = self.request(str(InitiatorCommand.TransactionStatusQuery));
+            if (self.transactionId != "") { data.put("TransactionID", self.transactionId); }
+            if (self.originatorConversationId != "") { data.put("OriginatorConversationID", self.originatorConversationId); }
+            data.put("PartyA", self.businessCode());
+            data.put("IdentifierType", Codes.identifier(self.identifierType));
+            data.put("Occassion", self.occasion);
+            return self.post(data, "/mpesa/transactionstatus/v1/query");
+        }
+    }
+}
