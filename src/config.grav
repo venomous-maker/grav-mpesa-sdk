@@ -39,6 +39,7 @@ namespace mpesa {
         private queueTimeoutUrl: string = ""
         private resultUrl: string = ""
         private timeout: int = 60
+        private storeFile: string = ""
 
         // `environment`: sandbox or live.
         constructor(consumerKey: string = "", consumerSecret: string = "", environment: string = "sandbox") {
@@ -56,7 +57,7 @@ namespace mpesa {
             c.transactionType = self.transactionType; c.partyB = self.partyB;
             c.securityCredential = self.securityCredential; c.certificate = self.certificate;
             c.queueTimeoutUrl = self.queueTimeoutUrl; c.resultUrl = self.resultUrl;
-            c.timeout = self.timeout;
+            c.timeout = self.timeout; c.storeFile = self.storeFile;
             return c;
         }
 
@@ -109,6 +110,12 @@ namespace mpesa {
         fn setQueueTimeoutUrl(url: string) -> MpesaConfig { self.queueTimeoutUrl = url; return self; }
         fn getResultUrl() -> string { return self.resultUrl; }
         fn setResultUrl(url: string) -> MpesaConfig { self.resultUrl = url; return self; }
+        // Where the access token is kept: a file, a folder (ending in "/"), or "" for the temporary
+        // folder. A file of your own must serve one pair of credentials only; a folder may serve many.
+        fn getStoreFile() -> string { return self.storeFile; }
+        fn setStoreFile(path: string) -> MpesaConfig { self.storeFile = path; return self; }
+        // The usual name: one for each pair of credentials.
+        fn getEncryptedFileName() -> string { return "mpesa_token_" + Hash.sha256(self.consumerKey + ":" + self.consumerSecret + ":" + self.baseUrl) + ".json"; }
         fn getTimeout() -> int { return self.timeout; }
         fn setTimeout(seconds: int) -> MpesaConfig {
             if (seconds < 1) { throw new MpesaArgumentException("Timeout must be at least 1 second"); }
