@@ -1,0 +1,21 @@
+// account_balance_service.grav — what a shortcode holds; ResultCallback.balances() reads the outcome.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "initiator_service.grav"
+
+namespace mpesa {
+
+    class AccountBalanceService extends InitiatorService {
+        private identifierType: IdentifierType = IdentifierType.ShortCode
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+        fn setIdentifierType(type: IdentifierType) -> AccountBalanceService { self.identifierType = type; return self; }
+        fn accountBalance() -> AccountBalanceService {
+            let data = self.request(str(InitiatorCommand.AccountBalance));
+            data.put("PartyA", self.businessCode());
+            data.put("IdentifierType", Codes.identifier(self.identifierType));
+            return self.post(data, "/mpesa/accountbalance/v1/query");
+        }
+    }
+}
