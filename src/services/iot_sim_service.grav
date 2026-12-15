@@ -1,0 +1,80 @@
+// iot_sim_service.grav — Safaricom IoT SIMs: their state, and messages to and from them.
+import "std"
+import "../config.grav"
+import "../client.grav"
+import "base_service.grav"
+
+namespace mpesa {
+
+    class IotSimService extends BaseService {
+        private vpnGroup: string = ""
+        private username: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setVpnGroup(vpnGroup: string) -> IotSimService { self.vpnGroup = Str.trim(vpnGroup); return self; }
+        fn setUsername(username: string) -> IotSimService { self.username = Str.trim(username); return self; }
+
+        // ── SIMs ──
+        fn getAllSims(startAtIndex: int = 0, pageSize: int = 10) -> IotSimService {
+            if (startAtIndex < 0) { throw new MpesaArgumentException("Start index cannot be negative"); }
+            if (pageSize < 1) { throw new MpesaArgumentException("Page size must be greater than 0"); }
+            return self.post({ "vpnGroup": [self.group()] as any, "startAtIndex": str(startAtIndex), "pageSize": str(pageSize), "username": self.user() }, "/simportal/v1/allsims");
+        }
+        fn getSims() -> Array<JsonValue> { return JsonText.list(JsonText.part(self.getBody(), "Desc")); }
+        fn queryLifeCycleStatus(msisdn: string) -> IotSimService { return self.sim("queryLifeCycleStatus", msisdn); }
+        fn queryCustomerInfo(msisdn: string) -> IotSimService { return self.sim("querycustomerinfo", msisdn); }
+        fn activateSim(msisdn: string) -> IotSimService { return self.sim("simactivation", msisdn); }
+        fn renameAsset(msisdn: string, assetName: string) -> IotSimService { return self.sim("renameasset", msisdn, { "assetName": Check.filled(assetName, "Asset name") as any }); }
+        fn suspendSim(msisdn: string, productId: string) -> IotSimService { return self.suspendOrResume(msisdn, productId, "suspend"); }
+        fn resumeSim(msisdn: string, productId: string) -> IotSimService { return self.suspendOrResume(msisdn, productId, "resume"); }
+        // Dates as YYYYMMDD.
+        fn getActivationTrends(startDate: string, endDate: string) -> IotSimService {
+            return self.post({ "vpnGroup": self.group() as any, "startDate": Check.filled(startDate, "Date"), "stopDate": Check.filled(endDate, "Date"), "username": self.user() }, "/simportal/v1/getactivationtrends");
+        }
+
+        // ── messages ──
+        fn sendMessage(msisdn: string, message: string) -> IotSimService {
+            return self.post({ "msisdn": Check.filled(msisdn, "MSISDN") as any, "message": Check.filled(message, "Message"), "vpnGroup": self.group() }, "/simportal/v1/sendsinglemessage");
+        }
+        fn searchMessages(msisdn: string, pageNo: int = 1, pageSize: int = 50) -> IotSimService {
+            return self.post({ "searchValue": self.withCountryCode(msisdn) as any }, "/simportal/v1/searchmessages" + self.pageQuery(pageNo, pageSize));
+        }
+        // Dates as DD-MM-YYYY HH:MM:SS.
+        fn filterMessages(startDate: string, endDate: string, status: string, pageNo: int = 1, pageSize: int = 10) -> IotSimService {
+            return self.post({ "startDate": Check.filled(startDate, "Date") as any, "endDate": Check.filled(endDate, "Date"), "status": Check.filled(status, "Status") },
+                "/simportal/v1/filtermessages" + self.pageQuery(pageNo, pageSize));
+        }
+        fn getAllMessages(pageNo: int = 1, pageSize: int = 10) -> IotSimService {
+            return self.post({ "vpnGroup": self.group() as any, "pageNo": pageNo, "pageSize": pageSize }, "/simportal/v1/getallmessages" + self.pageQuery(pageNo, pageSize));
+        }
+        fn getMessages() -> Array<JsonValue> { return JsonText.list(JsonText.part(self.getBody(), "content")); }
+        fn deleteMessage(messageId: string) -> IotSimService {
+            let id = Check.filled(messageId, "Message ID");
+            return self.post({ "id": Str.isDigits(id) ? Integer.parseLong(id) as any : id as any }, "/simportal/v1/deletemessage");
+        }
+        fn deleteMessageThread(msisdn: string) -> IotSimService { return self.post({ "msisdn": self.withCountryCode(msisdn) as any }, "/simportal/v1/deleteMessageThread"); }
+
+        fn isSuccessful() -> bool { return self.response != null && self.response.header("responseCode") == "200"; }
+        fn getBody() -> JsonValue { return self.response == null ? null : self.response.part("body"); }
+
+        private fn group() -> string { return Check.filled(self.vpnGroup, "VPN group (account number)"); }
+        private fn user() -> string { return Check.filled(self.username, "Username"); }
+        private fn sim(path: string, msisdn: string, extra: HashMap<string, any> = null) -> IotSimService {
+            let data: HashMap<string, any> = { "msisdn": Check.filled(msisdn, "MSISDN") as any, "vpnGroup": self.group(), "username": self.user() };
+            if (extra != null) { data.putAll(extra); }
+            return self.post(data, "/simportal/v1/" + path);
+        }
+        private fn suspendOrResume(msisdn: string, productId: string, operation: string) -> IotSimService {
+            return self.sim("suspend_unsuspend_sub", msisdn, { "product": Check.filled(productId, "Product ID") as any, "operation": operation });
+        }
+        private fn withCountryCode(msisdn: string) -> string {
+            let m = Str.removePrefix(Check.filled(msisdn, "MSISDN"), "+");
+            return Str.startsWith(m, "254") ? m : "254" + Str.removePrefix(m, "0");
+        }
+        private fn pageQuery(pageNo: int, pageSize: int) -> string {
+            if (pageNo < 1) { throw new MpesaArgumentException("Page number must be 1 or greater"); }
+            if (pageSize < 1) { throw new MpesaArgumentException("Page size must be greater than 0"); }
+            return "?pageNo=${pageNo}&pageSize=${pageSize}";
+        }
+    }
+}
