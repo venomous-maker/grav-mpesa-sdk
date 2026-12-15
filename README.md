@@ -37,6 +37,14 @@ words are enums, so a misspelt one does not compile:
 | `m.bonga().redeem(phone, shillings, account)` | pay with Bonga points |
 | `m.pull().query(from, to)` | payments a callback missed |
 
+The config says whether customers pay a paybill (the default) or a till:
+
+```typescript
+new MpesaConfig(key, secret, true).withShortCode("600100", passkey).withTill("5555")   // Buy Goods
+```
+
+A payment to a till carries no account reference in its C2B confirmation.
+
 ## Sending money
 
 These need an initiator, and an address for the outcome:
