@@ -1,0 +1,49 @@
+// base_service.grav — what every service has: settings, the client, and the answer it last got.
+import "std"
+import "../config.grav"
+import "../client.grav"
+
+namespace mpesa {
+
+    abstract class BaseService {
+        protected config: MpesaConfig
+        protected client: MpesaClient
+        protected response: MpesaResponse = null
+        constructor(config: MpesaConfig, client: MpesaClient) { self.config = config; self.client = client; }
+        // Null until something was sent.
+        fn getResponse() -> MpesaResponse { return self.response; }
+        // The request was taken (the outcome itself comes to the callback).
+        fn accepted() -> bool { return self.response != null && self.response.accepted(); }
+
+        protected fn post(data: HashMap<string, any>, endpoint: string) -> Self {
+            self.response = self.client.executeRequest(data, endpoint);
+            return self;
+        }
+        protected fn fetch(endpoint: string, query: HashMap<string, string>) -> Self {
+            self.response = self.client.executeGetRequest(endpoint, query);
+            return self;
+        }
+        protected fn businessCode() -> string { return Check.filled(self.config.getBusinessCode(), "Business code"); }
+        // (Kenyan time, whatever the server's)
+        protected fn generateTimestamp() -> string { return DateTime.now().addSeconds(10800).formatUtc("%Y%m%d%H%M%S"); }
+        protected fn generatePassword(timestamp: string) -> string {
+            return Base64.encode(self.businessCode() + Check.filled(self.config.getPassKey(), "Pass key") + timestamp);
+        }
+        protected fn generateUuid() -> string { return Uuid.v4(); }
+
+        // 0712…, 712…, +254712… → 254712…
+        fn cleanPhoneNumber(phone: string, countryCode: string = "254") -> string {
+            let digits = new StringBuilder();
+            for (c in Utf8.chars(phone)) { if (Str.isDigits(c)) { digits.append(c); } }
+            let d = digits.toString();
+            if (d == "") { throw new MpesaArgumentException("Phone number is required"); }
+            if (!Str.startsWith(Str.trim(phone), "+")) {
+                if (Str.startsWith(d, "0")) { d = countryCode + d[1..]; }
+                else if (Str.length(d) == 9) { d = countryCode + d; }
+            }
+            if (Str.length(d) < 10) { throw new MpesaArgumentException("Phone number is too short"); }
+            if (Str.length(d) > 15) { throw new MpesaArgumentException("Phone number is too long"); }
+            return d;
+        }
+    }
+}
