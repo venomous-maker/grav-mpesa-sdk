@@ -6,6 +6,12 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.4.0 (2026-12-15)
+
+### Breaking changes
+
+- `stk().push` no longer takes a till: `MpesaConfig.withTill` says it, in one place.
+
 ## 0.3.0 (2026-12-15)
 
 ### Added
