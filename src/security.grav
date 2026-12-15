@@ -101,7 +101,7 @@ namespace mpesa {
     class SecurityCredential {
         static fn make(password: string, certificatePem: string) -> string {
             return Base64.encodeBytes(RsaPublicKey.fromPem(certificatePem).encrypt(
-                Bytes.fromString(Check.filled(password, "Initiator password"))));
+                Bytes.fromString(MpesaCheck.filled(password, "Initiator password"))));
         }
     }
 }
