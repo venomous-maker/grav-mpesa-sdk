@@ -4,4 +4,4 @@ grav = ">=1.18.1"
 paths = ["src"]
 
 [dependencies]
-apogee-http-client = "github.com/venomous-maker/apogee-http-client@v0.3.0"
+apogee-http-client = "github.com/venomous-maker/apogee-http-client@v0.3.1"
