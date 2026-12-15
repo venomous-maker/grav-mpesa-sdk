@@ -30,7 +30,7 @@ namespace mpesa {
             if (Str.length(self.remarks) < 2) { throw new MpesaArgumentException("Remarks must be between 2 and 100 characters"); }
             data.put("Amount", self.amount);
             data.put("PartyA", self.businessCode());
-            data.put("PartyB", Check.filled(self.phoneNumber, "Phone number"));
+            data.put("PartyB", MpesaCheck.filled(self.phoneNumber, "Phone number"));
             self.addOccasion(data);
             self.sentOriginatorConversationId = self.originatorConversationId == "" ? self.generateUuid() : self.originatorConversationId;
             data.put("OriginatorConversationID", self.sentOriginatorConversationId);
