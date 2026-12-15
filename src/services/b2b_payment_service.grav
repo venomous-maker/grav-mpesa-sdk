@@ -1,0 +1,56 @@
+// b2b_payment_service.grav — pays a business: what paying a paybill, a till and a B2C account share.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "initiator_service.grav"
+
+namespace mpesa {
+
+    abstract class AbstractB2bPaymentService extends InitiatorService {
+        static readonly MAX_ACCOUNT_REFERENCE_LENGTH: int = 13
+        protected amount: long = 0
+        protected partyB: string = ""
+        protected accountReference: string = ""
+        protected requester: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setAmount(amount: long) -> Self { self.amount = amount; return self; }
+        fn setPartyB(partyB: string) -> Self { self.partyB = partyB; return self; }
+        fn setAccountReference(reference: string) -> Self { self.accountReference = reference; return self; }
+        // The customer the payment is made for.
+        fn setRequester(phoneNumber: string) -> Self { self.requester = self.cleanPhoneNumber(phoneNumber); return self; }
+
+        protected fn sendPayment(command: B2bCommand, defaultRemarks: string, needsReference: bool) -> Self {
+            let data = self.request(str(command), "Initiator", defaultRemarks);
+            let max = AbstractB2bPaymentService.MAX_ACCOUNT_REFERENCE_LENGTH;
+            if (needsReference) { Check.filled(self.accountReference, "Account reference"); }
+            // ("Reciever" is spelt as the API expects it)
+            data.put("SenderIdentifierType", Codes.identifier(IdentifierType.ShortCode));
+            data.put("RecieverIdentifierType", Codes.identifier(IdentifierType.ShortCode));
+            data.put("Amount", Check.amount(self.amount));
+            data.put("PartyA", self.businessCode());
+            data.put("PartyB", Check.filled(self.partyB, "Receiver shortcode (PartyB)"));
+            data.put("AccountReference", Check.atMost(self.accountReference, max, "Account reference"));
+            if (self.requester != "") { data.put("Requester", self.requester); }
+            self.addOccasion(data);
+            return self.post(data, "/mpesa/b2b/v1/paymentrequest");
+        }
+    }
+
+    class BusinessPayBillService extends AbstractB2bPaymentService {
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+        fn pay() -> BusinessPayBillService { return self.sendPayment(B2bCommand.BusinessPayBill, "Bill payment", true); }
+    }
+
+    class BusinessBuyGoodsService extends AbstractB2bPaymentService {
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+        fn pay() -> BusinessBuyGoodsService { return self.sendPayment(B2bCommand.BusinessBuyGoods, "Goods payment", true); }
+    }
+
+    // Moves money to a B2C shortcode, to pay people from.
+    class B2cAccountTopUpService extends AbstractB2bPaymentService {
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+        fn topUp() -> B2cAccountTopUpService { return self.sendPayment(B2bCommand.BusinessPayToBulk, "B2C account top up", false); }
+    }
+}
