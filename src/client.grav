@@ -61,9 +61,16 @@ namespace mpesa {
         fn checkoutRequestId() -> string { return self.text("CheckoutRequestID"); }
         fn merchantRequestId() -> string { return self.text("MerchantRequestID"); }
         fn customerMessage() -> string { return self.text("CustomerMessage"); }
+        // Some APIs answer in two parts, a header and a body.
+        fn header(name: string) -> string { return JsonText.of(self.part("header"), name); }
+        fn body(name: string) -> string { return JsonText.of(self.part("body"), name); }
+        fn part(name: string) -> JsonValue { return JsonText.part(self.json, name); }
     }
 
     class JsonText {
+        // A field as it is; null when absent.
+        static fn part(j: JsonValue, name: string) -> JsonValue { return j == null || !j.isObject() || !j.has(name) || j.get(name).isNull() ? null : j.get(name); }
+        static fn list(j: JsonValue) -> Array<JsonValue> { let none: Array<JsonValue> = []; return j == null || !j.isArray() ? none : j.asArray(); }
         // A field as text, whether it came as a string or a number; "" when absent.
         static fn of(j: JsonValue, name: string) -> string {
             if (j == null || !j.isObject() || !j.has(name)) { return ""; }
@@ -81,9 +88,10 @@ namespace mpesa {
             self.tokens = tokens == null ? new MemoryTokenStore() as TokenStore : tokens;
         }
         private fn tokenKey() -> string {
-            return "mpesa_token_" + Hash.sha256(self.config.baseUrl + "|" + self.config.consumerKey + "|" + self.config.consumerSecret);
+            return "mpesa_token_" + Hash.sha256(self.config.getBaseUrl() + "|" + self.config.getConsumerKey() + "|" + self.config.getConsumerSecret());
         }
 
+        fn clearTokenCache() { self.tokens.forget(self.tokenKey()); }
         fn accessToken() -> string {
             let key = self.tokenKey();
             let kept = self.tokens.read(key);
@@ -92,13 +100,13 @@ namespace mpesa {
             try {
                 kept = self.tokens.read(key);                // (another thread may have just fetched it)
                 if (kept != "") { return kept; }
-                Check.filled(self.config.consumerKey, "Consumer key");
-                Check.filled(self.config.consumerSecret, "Consumer secret");
+                Check.filled(self.config.getConsumerKey(), "Consumer key");
+                Check.filled(self.config.getConsumerSecret(), "Consumer secret");
                 let res: ClientResponse = null;
                 try {
-                    res = Fetch.withBasicAuth(self.config.consumerKey, self.config.consumerSecret).acceptJson()
-                        .timeoutMs(self.config.requestTimeoutMs)
-                        .get(self.config.baseUrl + "/oauth/v1/generate", { "grant_type": "client_credentials" });
+                    res = Fetch.withBasicAuth(self.config.getConsumerKey(), self.config.getConsumerSecret()).acceptJson()
+                        .timeoutSeconds(self.config.getTimeout())
+                        .get(self.config.getBaseUrl() + "/oauth/v1/generate", { "grant_type": "client_credentials" });
                 } catch (e: Exception) {
                     throw new MpesaException("M-Pesa could not be reached: " + e.message());
                 }
@@ -113,30 +121,37 @@ namespace mpesa {
             } finally { self.lock.unlock(); }
         }
 
+        fn executeRequest(data: HashMap<string, any>, endpoint: string) -> MpesaResponse { return self.send(endpoint, data, null); }
+        fn executeGetRequest(endpoint: string, query: HashMap<string, string>) -> MpesaResponse { return self.send(endpoint, null, query); }
+
         // A token that expired early is replaced, once. Daraja refuses such a request
         // before acting on it, so sending it again is safe; nothing else is repeated.
-        fn post(path: string, body: HashMap<string, any>) -> MpesaResponse {
-            let res = self.once(path, body);
+        private fn send(endpoint: string, data: HashMap<string, any>, query: HashMap<string, string>) -> MpesaResponse {
+            let res = self.once(endpoint, data, query);
             if (res.status == 401) {
-                self.tokens.forget(self.tokenKey());
-                res = self.once(path, body);
+                self.clearTokenCache();
+                res = self.once(endpoint, data, query);
             }
             let raw = res.body();
             let j = Json.tryParse(raw);
-            if (res.failed() || j == null) {
+            if (res.failed() || j == null || !j.isObject()) {
+                // (most APIs use errorMessage; those that answer in two parts put it in one of them)
                 let message = JsonText.of(j, "errorMessage");
-                if (message == "") { message = JsonText.of(j, "ResponseDescription"); }
+                for (m in [JsonText.of(JsonText.part(j, "body"), "message"), JsonText.of(JsonText.part(j, "header"), "message"), JsonText.of(JsonText.part(j, "header"), "customerMessage"), JsonText.of(j, "ResponseDescription")]) {
+                    if (message == "") { message = m; }
+                }
                 let code = JsonText.of(j, "errorCode");
                 throw new MpesaException(message == "" ? "M-Pesa answered HTTP ${res.status}" : message, res.status, code, raw,
                                          res.serverError() && code == "" || !res.failed());
             }
             return new MpesaResponse(j, raw);
         }
-        private fn once(path: string, body: HashMap<string, any>) -> ClientResponse {
+        private fn once(endpoint: string, data: HashMap<string, any>, query: HashMap<string, string>) -> ClientResponse {
             let token = self.accessToken();
+            let url = self.config.getBaseUrl() + endpoint;
             try {
-                return Fetch.withToken(token).acceptJson().timeoutMs(self.config.requestTimeoutMs)
-                    .post(self.config.baseUrl + path, body);
+                let r = Fetch.withToken(token).acceptJson().timeoutSeconds(self.config.getTimeout());
+                return data == null ? r.get(url, query) : r.post(url, data);
             } catch (e: Exception) {
                 throw new MpesaException("M-Pesa did not answer: " + e.message(), 0, "", "", true);
             }
