@@ -1,0 +1,35 @@
+// business_to_customer_service.grav — pays a person.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "initiator_service.grav"
+
+namespace mpesa {
+
+    class BusinessToCustomerService extends InitiatorService {
+        private commandId: B2cCommand = B2cCommand.BusinessPayment
+        private amount: long = 0
+        private phoneNumber: string = ""
+        private originatorConversationId: string = ""
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setCommandId(command: B2cCommand) -> BusinessToCustomerService { self.commandId = command; return self; }
+        fn setAmount(amount: long) -> BusinessToCustomerService { self.amount = amount; return self; }
+        fn setPhoneNumber(phoneNumber: string) -> BusinessToCustomerService { self.phoneNumber = self.cleanPhoneNumber(phoneNumber); return self; }
+        // Your own unique id for this payout (not in the PHP SDK): the result carries it, its status
+        // can be asked by it, and Daraja refuses the same one twice. Uses version 3 of the API.
+        fn setOriginatorConversationId(id: string) -> BusinessToCustomerService { self.originatorConversationId = id; return self; }
+
+        fn paymentRequest() -> BusinessToCustomerService {
+            let data = self.request(str(self.commandId), "InitiatorName");
+            data.put("Amount", Check.amount(self.amount));
+            data.put("PartyA", self.businessCode());
+            data.put("PartyB", Check.filled(self.phoneNumber, "Phone number"));
+            data.put("Occassion", self.occasion);
+            if (self.originatorConversationId == "") { return self.post(data, "/mpesa/b2c/v1/paymentrequest"); }
+            data.put("OriginatorConversationID", self.originatorConversationId);
+            return self.post(data, "/mpesa/b2c/v3/paymentrequest");
+        }
+    }
+}
