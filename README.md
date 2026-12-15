@@ -30,7 +30,7 @@ words are enums, so a misspelt one does not compile:
 
 | Call | Does |
 |------|------|
-| `m.stk().push(phone, shillings, reference, description, callbackUrl, till)` | asks the customer for their PIN |
+| `m.stk().push(phone, shillings, reference, description, callbackUrl)` | asks the customer for their PIN |
 | `m.stk().query(checkoutRequestId)` | what became of it |
 | `m.c2b().registerUrls(confirmation, validation)` | where paybill payments are reported |
 | `m.qr().generate(merchant, reference, shillings)` | a QR code to pay |
@@ -43,7 +43,7 @@ The config says whether customers pay a paybill (the default) or a till:
 new MpesaConfig(key, secret, true).withShortCode("600100", passkey).withTill("5555")   // Buy Goods
 ```
 
-A payment to a till carries no account reference in its C2B confirmation.
+For another till, use another config. A payment to a till carries no account reference in its C2B confirmation.
 
 ## Sending money
 
