@@ -25,17 +25,17 @@ namespace mpesa {
         // `who`: what this API calls the initiator's field.
         protected fn request(command: string, who: string = "Initiator", defaultRemarks: string = "") -> HashMap<string, any> {
             return {
-                who: Check.filled(self.initiator, "Initiator") as any,
-                "SecurityCredential": Check.filled(self.config.getSecurityCredential(), "Security credential"),
+                who: MpesaCheck.filled(self.initiator, "Initiator") as any,
+                "SecurityCredential": MpesaCheck.filled(self.config.getSecurityCredential(), "Security credential"),
                 "CommandID": command,
-                "Remarks": Check.atMost(self.remarks == "" ? defaultRemarks : self.remarks, 100, "Remarks"),
-                "QueueTimeOutURL": Check.filled(self.config.getQueueTimeoutUrl(), "Queue timeout URL"),
-                "ResultURL": Check.filled(self.config.getResultUrl(), "Result URL")
+                "Remarks": MpesaCheck.atMost(self.remarks == "" ? defaultRemarks : self.remarks, 100, "Remarks"),
+                "QueueTimeOutURL": MpesaCheck.filled(self.config.getQueueTimeoutUrl(), "Queue timeout URL"),
+                "ResultURL": MpesaCheck.filled(self.config.getResultUrl(), "Result URL")
             };
         }
         // "Occassion" is spelt as the API expects it.
         protected fn addOccasion(data: HashMap<string, any>) {
-            if (self.occasion != "") { data.put("Occassion", Check.atMost(self.occasion, 100, "Occasion")); }
+            if (self.occasion != "") { data.put("Occassion", MpesaCheck.atMost(self.occasion, 100, "Occasion")); }
         }
     }
 }
