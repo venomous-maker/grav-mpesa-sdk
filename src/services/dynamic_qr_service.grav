@@ -1,0 +1,45 @@
+// dynamic_qr_service.grav — a QR code to pay with.
+import "std"
+import "../types.grav"
+import "../config.grav"
+import "../client.grav"
+import "base_service.grav"
+
+namespace mpesa {
+
+    class DynamicQrService extends BaseService {
+        private merchantName: string = ""
+        private refNo: string = ""
+        private amount: long = 0
+        private trxCode: TrxCode = TrxCode.PB
+        private cpi: string = ""
+        private size: int = 300
+        constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }
+
+        fn setMerchantName(name: string) -> DynamicQrService { self.merchantName = name; return self; }
+        fn setRefNo(reference: string) -> DynamicQrService { self.refNo = reference; return self; }
+        fn setAmount(amount: long) -> DynamicQrService { self.amount = amount; return self; }
+        fn setTrxCode(code: TrxCode) -> DynamicQrService { self.trxCode = code; return self; }
+        // Who is paid: a till, paybill, agent or phone; the business code otherwise.
+        fn setCpi(cpi: string) -> DynamicQrService { self.cpi = cpi; return self; }
+        fn setSize(size: int) -> DynamicQrService { self.size = size; return self; }
+
+        fn generate() -> DynamicQrService {
+            return self.post({
+                "MerchantName": Check.filled(self.merchantName, "Merchant name") as any, "RefNo": Check.filled(self.refNo, "Reference number"),
+                "Amount": Check.amount(self.amount), "TrxCode": str(self.trxCode), "CPI": self.cpi == "" ? self.businessCode() : self.cpi, "Size": str(self.size)
+            }, "/mpesa/qrcode/v1/generate");
+        }
+        // A PNG, in base64.
+        fn getQrCode() -> string {
+            let code = self.response == null ? "" : self.response.text("QRCode");
+            if (code == "") { throw new MpesaException("No QR code response available"); }
+            return code;
+        }
+        fn getQrCodeDataUri() -> string { return "data:image/png;base64," + self.getQrCode(); }
+        fn saveQrCode(path: string) -> DynamicQrService {
+            if (!new File(path).writeBinary(Base64.decodeBytes(self.getQrCode()).toBinary())) { throw new MpesaException("Unable to write QR code to " + path); }
+            return self;
+        }
+    }
+}
