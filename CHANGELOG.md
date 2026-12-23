@@ -6,6 +6,14 @@ compiler versions it builds with.
 
 ## Unreleased
 
+### Changed
+
+- No inline C: the token file is locked, replaced and checked with std's `FileLock`,
+  `File.replace` and `File.isOwned`, so the SDK is plain Grav. It needs the Grav
+  release that brings them (the `grav` line in `grav.toml` follows with that release).
+  Behaviour is the same: one process fetches the token, the file is its owner's alone
+  and replaced whole, and a link or another user's file in its place is not trusted.
+
 ## 0.7.1 (2026-12-15)
 
 ### Fixed
