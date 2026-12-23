@@ -1,50 +1,12 @@
 // token_manager.grav — the access token, kept in a file until a minute before it
-// expires: every process on the machine shares it, and only one of them fetches it.
+// expires: every process on the machine shares it, and only one of them fetches it. The
+// file is this user's alone, replaced whole, and trusted only when it is a regular file of
+// this user (the temporary folder is everybody's): std's File.replace, File.isOwned and
+// FileLock.
 import "std"
 import { ClientResponse, Fetch } from "apogee-http-client"
 import "config.grav"
 import "json_text.grav"
-
-%{
-#include <errno.h>
-#include <fcntl.h>
-#include <stdio.h>
-#include <string.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-// The file's descriptor, locked; -1: somebody else holds it; -2: it cannot be opened.
-static int mpesa_try_lock(const char* path) {
-    int fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (fd < 0) return -2;
-    if (flock(fd, LOCK_EX | LOCK_NB) == 0) return fd;
-    int busy = errno == EWOULDBLOCK || errno == EINTR;
-    close(fd);
-    return busy ? -1 : -2;
-}
-static void mpesa_unlock(int fd) { if (fd >= 0) { flock(fd, LOCK_UN); close(fd); } }
-
-// Only its owner may read it, and a reader sees the old file or the new one, whole.
-static int mpesa_write_private(const char* tmp, const char* path, const char* text) {
-    int fd = open(tmp, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (fd < 0) return 0;
-    size_t left = strlen(text);
-    while (left > 0) {
-        ssize_t n = write(fd, text, left);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) { close(fd); unlink(tmp); return 0; }
-        text += n; left -= (size_t)n;
-    }
-    if (close(fd) != 0 || rename(tmp, path) != 0) { unlink(tmp); return 0; }
-    return 1;
-}
-// A plain file of ours: the temporary folder is everybody's, and so are its names.
-static int mpesa_is_ours(const char* path) {
-    struct stat s;
-    return lstat(path, &s) == 0 && S_ISREG(s.st_mode) && s.st_uid == geteuid();
-}
-%}
 
 namespace mpesa {
     use apogee.*
@@ -74,35 +36,28 @@ namespace mpesa {
             try {
                 kept = self.cached();                          // (another process may have just fetched it)
                 return kept != "" ? kept : self.request();
-            } finally { %{ mpesa_unlock(lock); %}; }
+            } finally { if (lock != null) { lock!.release(); } }
         }
         // Forgets the token. `refused`: only if it is still this one, not a newer one.
         fn clearCache(refused: string = "") {
             let lock = self.lock();
             try { if (refused == "" || self.cached() == refused) { new File(self.path).delete(); } }
-            finally { %{ mpesa_unlock(lock); %}; }
+            finally { if (lock != null) { lock!.release(); } }
         }
 
         private fn cached() -> string {
-            let p = self.path;
-            if (!(%{ mpesa_is_ours(p) %} as bool)) { return ""; }
-            let j = Json.tryParse(new File(p).readOr(""));
+            let f = new File(self.path);
+            if (!f.isOwned()) { return ""; }
+            let j = Json.tryParse(f.readOr(""));
             let until = Integer.parseOr(JsonText.of(j, "expires_at"), 0);
             return until > DateTime.now().unix() ? JsonText.of(j, "token") : "";
         }
         // Waits up to ten seconds. Without it (a folder that cannot be written) a token is still
         // fetched: a payment does not fail for want of a file.
-        private fn lock() -> int {
-            let p = self.path + ".lock";
+        private fn lock() -> FileLock? {
             let at = Str.lastIndexOf(self.path, "/");
             if (at > 0) { Dir.create(self.path[..at]); }
-            let until = Time.monotonicMs() + 10000;
-            while (true) {
-                let fd: int = %{ mpesa_try_lock(p) %};
-                if (fd != -1 || Time.monotonicMs() >= until) { return fd; }
-                Time.sleepMs(25);
-            }
-            return -2;
+            return FileLock.acquire(self.path + ".lock", 10000);
         }
         private fn request() -> string {
             let key = MpesaCheck.filled(self.config.getConsumerKey(), "Consumer key");
@@ -123,10 +78,7 @@ namespace mpesa {
         }
         private fn write(token: string, seconds: long) {
             let now = DateTime.now().unix();
-            let tmp = self.path + "." + Uuid.v4();
-            let p = self.path;
-            let text = "{\"token\":" + Json.quote(token) + ",\"expires_at\":${now + seconds},\"created_at\":${now}}";
-            %{ mpesa_write_private(tmp, p, text); %};
+            new File(self.path).replace("{\"token\":" + Json.quote(token) + ",\"expires_at\":${now + seconds},\"created_at\":${now}}");
         }
     }
 }
