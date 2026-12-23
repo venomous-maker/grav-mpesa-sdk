@@ -87,6 +87,13 @@ test "the token is in a private file that everybody shares, fetched by one" {
     new File(path).write("{oops")
     assertEq(new TokenManager(m.getConfig()).getToken(), "tok-1")
     assertEq(new TokenManager(m.getConfig().copy().setStoreFile("/proc/nowhere/")).getToken(), "tok-1")
+    // a link put in its place is not trusted, and what it points at is not written
+    new File("tests/tokens/planted.json").write("{\"token\":\"planted\",\"expires_at\":9999999999}")
+    new File(path).delete()
+    Process.run("ln -s planted.json " + path)
+    assertEq(new TokenManager(m.getConfig()).getToken(), "tok-1")
+    assertEq(new File("tests/tokens/planted.json").read(), "{\"token\":\"planted\",\"expires_at\":9999999999}")
+    assertEq(Dir.isLink(path), false)
     Process.run("rm -rf tests/tokens")
 }
 
