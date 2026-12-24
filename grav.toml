@@ -1,6 +1,6 @@
 name = "grav-mpesa-sdk"
 lib = "src/lib.grav"
-grav = ">=1.18.1"
+grav = ">=1.21.7"
 paths = ["src"]
 
 [dependencies]
