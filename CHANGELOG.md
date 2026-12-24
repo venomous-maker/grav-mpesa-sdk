@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.8.0 (2026-12-24)
+
 ### Changed
 
 - No inline C: the token file is locked, replaced and checked with std's `FileLock`,
