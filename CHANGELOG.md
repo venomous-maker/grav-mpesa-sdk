@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.9.0 (2026-12-29)
+
 - **Redirects are no longer followed** when signing in or calling an API. A redirect would
   have sent the consumer key and secret, or a payment with its security credential, to
   another address (a 307 resends the body), or turned a payout into a GET (a 302). A
