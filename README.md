@@ -8,6 +8,8 @@ the same services, setters and calls.
 grav add github.com/venomous-maker/grav-mpesa-sdk
 ```
 
+Needs Grav 1.24.0-beta.8 or later.
+
 ```typescript
 import "std"
 import "grav-mpesa-sdk"
@@ -122,7 +124,7 @@ If the file cannot be written a token is fetched for each request; payments stil
 ## Tests
 
 ```bash
-grav test tests/sdk.grav        # no network; needs openssl for the credential test
+grav test tests/sdk.grav        # fakes and a server on this machine; needs openssl for the credential test
 ```
 
 ## License
