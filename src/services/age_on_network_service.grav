@@ -7,7 +7,7 @@ import "base_service.grav"
 namespace mpesa {
 
     class AgeOnNetworkService extends BaseService {
-        static readonly DEFAULT_ENDPOINT: string = "/registration/v1/checkATI"
+        static const DEFAULT_ENDPOINT: string = "/registration/v1/checkATI"
         private phoneNumber: string = ""
         private endpoint: string = AgeOnNetworkService.DEFAULT_ENDPOINT
         constructor(config: MpesaConfig, client: MpesaClient) { super(config, client) }

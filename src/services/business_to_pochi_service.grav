@@ -8,8 +8,8 @@ import "initiator_service.grav"
 namespace mpesa {
 
     class BusinessToPochiService extends InitiatorService {
-        static readonly MIN_AMOUNT: long = 10
-        static readonly MAX_AMOUNT: long = 250000
+        static const MIN_AMOUNT: long = 10
+        static const MAX_AMOUNT: long = 250000
         private originatorConversationId: string = ""
         private sentOriginatorConversationId: string = ""
         private amount: long = 0

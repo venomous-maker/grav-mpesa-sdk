@@ -76,7 +76,9 @@ namespace mpesa {
         private fn once(endpoint: string, data: HashMap<string, any>, query: HashMap<string, string>, token: string) -> ClientResponse {
             let url = self.config.getBaseUrl() + endpoint;
             try {
-                let r = Fetch.withToken(token).acceptJson().timeoutSeconds(self.config.getTimeout());
+                // (never redirected: a payment's body carries the security credential, and a 302 would
+                // turn a payout into a GET)
+                let r = Fetch.withToken(token).acceptJson().timeoutSeconds(self.config.getTimeout()).withoutRedirecting();
                 return data == null ? r.get(url, query) : r.post(url, data);
             } catch (e: Exception) {
                 throw new MpesaException("M-Pesa did not answer: " + e.message(), 0, "", "", true);
