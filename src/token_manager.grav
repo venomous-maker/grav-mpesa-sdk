@@ -64,7 +64,8 @@ namespace mpesa {
             let secret = MpesaCheck.filled(self.config.getConsumerSecret(), "Consumer secret");
             let res: ClientResponse = null;
             try {
-                res = Fetch.withBasicAuth(key, secret).acceptJson().timeoutSeconds(self.config.getTimeout())
+                // (never redirected: the request carries the consumer key and secret)
+                res = Fetch.withBasicAuth(key, secret).acceptJson().timeoutSeconds(self.config.getTimeout()).withoutRedirecting()
                     .get(self.config.getBaseUrl() + "/oauth/v1/generate", { "grant_type": "client_credentials" });
             } catch (e: Exception) { throw new MpesaException("M-Pesa could not be reached: " + e.message()); }
             let j = Json.tryParse(res.body());
