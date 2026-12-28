@@ -1,5 +1,7 @@
-// grav test tests/sdk.grav — against faked answers; nothing reaches Safaricom.
+// grav test tests/sdk.grav — against faked answers, and a server of its own on this
+// machine; nothing reaches Safaricom (a request no fake answers is refused).
 import "std"
+import "std/net"
 import "apogee-http-client"
 import "../src/lib.grav"
 use apogee.*
@@ -8,6 +10,7 @@ use mpesa.*
 // The same settings and calls as the PHP SDK's README.
 fn client() -> Mpesa {
     Fetch.reset()
+    Fetch.preventStrayRequests()
     Fetch.fake("*oauth*", Fetch.sequence().push({"access_token": "tok-1" as any, "expires_in": "3599"}, 200).push({"access_token": "tok-2" as any, "expires_in": "3599"}, 200))
     let m = new Mpesa("key", "secret").setStoreFile("tests/tokens/").clearTokenCache().setBusinessCode("174379").setPassKey("passkey").setSecurityCredential("CRED")
     m.getConfig().setResultUrl("https://shop.test/result").setQueueTimeoutUrl("https://shop.test/timeout")
@@ -106,6 +109,46 @@ test "refusals and silence are told apart" {
         try { m.businessToCustomer().setInitiatorName("api").setAmount(100).setPhoneNumber("0712345678").paymentRequest() } catch (e: MpesaException) { seen.push("${e.uncertain} ${e.message()}") }
     }
     assertEq(seen.join("|"), "false Bad Request - Invalid Amount|true M-Pesa answered HTTP 504|false Not a customer")
+}
+
+// (over real connections, to a server these tests start on a free port)
+test "on the wire: signed in, sent as JSON, a refused token replaced, a payout never sent twice" {
+    Fetch.reset()
+    let lock = new Mutex()
+    let seen: Array<string> = []
+    let note = fn(what: string) { lock.lock(); seen.push(what); lock.unlock(); }
+    let count = fn(what: string) -> int { lock.lock(); let n = 0; for (x in seen) { if (Str.startsWith(x, what)) { n += 1 } } lock.unlock(); return n }
+    let answer = fn(text: string, status: int) -> HttpResponse { return HttpResponse.json(status, Json.parse(text)) }
+    let server = new HttpServer()
+    server.logRequests(false)
+    server.get("/oauth/v1/generate", fn(q: HttpRequest) -> HttpResponse {
+        note("oauth " + q.header("Authorization") + " " + q.query("grant_type"))
+        return answer("{\"access_token\":\"tok-${count("oauth")}\",\"expires_in\":\"3599\"}", 200)
+    })
+    server.post("/mpesa/stkpush/v1/processrequest", fn(q: HttpRequest) -> HttpResponse {
+        note("stk ${q.header("Authorization")} ${q.contentType()} ${q.json()["Amount"].toJson()} ${q.json()["PartyA"].asString()}")
+        if (q.header("Authorization") == "Bearer tok-1") { return answer("{\"errorCode\":\"404.001.03\",\"errorMessage\":\"Invalid Access Token\"}", 401) }
+        return answer("{\"ResponseCode\":\"0\",\"CheckoutRequestID\":\"ws_9\"}", 200)
+    })
+    server.post("/mpesa/b2c/v1/paymentrequest", fn(_q: HttpRequest) -> HttpResponse {
+        note("b2c")
+        Time.sleepMs(2500)
+        return answer("{\"ResponseCode\":\"0\"}", 200)
+    })
+    server.start(0)
+    let m = new Mpesa("key", "secret")
+    m.getConfig().setBaseUrl("http://127.0.0.1:${server.port()}/").setResultUrl("https://shop.test/r").setQueueTimeoutUrl("https://shop.test/t")
+    m.setStoreFile("tests/wire/").setBusinessCode("174379").setPassKey("passkey").setSecurityCredential("CRED")
+    try {
+        assertEq(m.stk().setAmount(100).setPhoneNumber("0712345678").setCallbackUrl("https://shop.test/stk").push().getCheckoutRequestId(), "ws_9")
+        assertEq(seen.join("|"), "oauth Basic " + Base64.encode("key:secret") + " client_credentials|stk Bearer tok-1 application/json 100 254712345678|oauth Basic " +
+            Base64.encode("key:secret") + " client_credentials|stk Bearer tok-2 application/json 100 254712345678")
+        m.setTimeout(1)
+        let got = ""
+        try { m.businessToCustomer().setInitiatorName("api").setAmount(100).setPhoneNumber("0712345678").paymentRequest() } catch (e: MpesaException) { got = "${e.uncertain} ${e.status} ${Str.startsWith(e.message(), "M-Pesa did not answer")}" }
+        Time.sleepMs(2000)
+        assertEq("${got} ${count("b2c")}", "true 0 true 1")
+    } finally { server.stop(); Dir.removeAll("tests/wire") }
 }
 
 test "money out: each request carries what the PHP SDK's does" {
