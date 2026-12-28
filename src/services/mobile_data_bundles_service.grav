@@ -8,7 +8,7 @@ import "base_service.grav"
 namespace mpesa {
 
     class MobileDataBundlesService extends BaseService {
-        static readonly DYNAMIC_OFFERS_SERVICE_ACCOUNT_ID: string = "0"
+        static const DYNAMIC_OFFERS_SERVICE_ACCOUNT_ID: string = "0"
         private phoneNumber: string = ""
         private offeringId: string = ""
         private accountId: string = ""
@@ -62,7 +62,7 @@ namespace mpesa {
             return self.post(data, "/v1/dynamic-offers/facebook-bundle/purchase");
         }
         fn isPurchaseSuccessful() -> bool { return self.response != null && self.response.header("responseCode") == "200"; }
-        fn checkStatus(transactionId: string = "", serviceAccountId: string = "0") -> MobileDataBundlesService {
+        fn checkStatus(transactionId: string = "", serviceAccountId: string = MobileDataBundlesService.DYNAMIC_OFFERS_SERVICE_ACCOUNT_ID) -> MobileDataBundlesService {
             return self.fetch("/v2/bundles/get/status", {
                 "id": MpesaCheck.filled(transactionId == "" ? self.sentTransactionId : transactionId, "Transaction ID"), "serviceAccountId": serviceAccountId
             });

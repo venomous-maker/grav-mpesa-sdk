@@ -8,7 +8,7 @@ import "initiator_service.grav"
 namespace mpesa {
 
     abstract class AbstractB2bPaymentService extends InitiatorService {
-        static readonly MAX_ACCOUNT_REFERENCE_LENGTH: int = 13
+        static const MAX_ACCOUNT_REFERENCE_LENGTH: int = 13
         protected amount: long = 0
         protected partyB: string = ""
         protected accountReference: string = ""

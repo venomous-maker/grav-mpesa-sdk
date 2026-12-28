@@ -73,7 +73,7 @@ namespace mpesa {
                 throw new MpesaException("M-Pesa refused the consumer key and secret (HTTP ${res.status})", res.status);
             }
             let life = Integer.parseOr(JsonText.of(j, "expires_in"), 3600) - 60;
-            if (life > 0) { self.write(token, life as long); }
+            if (life > 0) { self.write(token, life); }
             return token;
         }
         private fn write(token: string, seconds: long) {
