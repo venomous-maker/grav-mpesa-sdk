@@ -11,7 +11,7 @@ compiler versions it builds with.
   another address (a 307 resends the body), or turned a payout into a GET (a 302). A
   redirect now ends the call as an `MpesaException` with its status (`307`), and nothing is
   sent to its target.
-- Needs grav 1.24.0-beta.8 or later: the fixed values (`KRA_SHORTCODE`, `MIN_AMOUNT`, ...)
+- Needs grav 1.24.0 or later: the fixed values (`KRA_SHORTCODE`, `MIN_AMOUNT`, ...)
   are `static const`. They are read as before.
 - Tests: the SDK over real connections, to a server on this machine (signing in, a refused
   token replaced once, a payout that times out sent once and reported `uncertain`); a
