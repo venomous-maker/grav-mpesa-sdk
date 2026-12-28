@@ -151,6 +151,44 @@ test "on the wire: signed in, sent as JSON, a refused token replaced, a payout n
     } finally { server.stop(); Dir.removeAll("tests/wire") }
 }
 
+test "on the wire: a redirect is never followed with the key, the secret or a payment" {
+    Fetch.reset()
+    let lock = new Mutex()
+    let seen: Array<string> = []
+    let note = fn(what: string) { lock.lock(); seen.push(what); lock.unlock(); }
+    let elsewhere = new HttpServer()
+    elsewhere.logRequests(false)
+    elsewhere.any("/*", fn(q: HttpRequest) -> HttpResponse { note("elsewhere " + q.method + " " + q.path); return HttpResponse.text(200, "{}") })
+    elsewhere.start(0)
+    let away = "http://127.0.0.1:${elsewhere.port()}"
+    let server = new HttpServer()
+    server.logRequests(false)
+    let tokenMoved: Array<bool> = [true]                   // (shared with the server's thread)
+    server.get("/oauth/v1/generate", fn(_q: HttpRequest) -> HttpResponse {
+        if (tokenMoved[0]) { note("oauth moved"); return HttpResponse.redirect(away + "/oauth/v1/generate", 307) }
+        note("oauth")
+        return HttpResponse.json(200, Json.parse("{\"access_token\":\"tok\",\"expires_in\":\"3599\"}"))
+    })
+    server.post("/mpesa/b2c/v1/paymentrequest", fn(_q: HttpRequest) -> HttpResponse {
+        note("b2c moved")
+        return HttpResponse.redirect(away + "/mpesa/b2c/v1/paymentrequest", 307)
+    })
+    server.start(0)
+    let m = new Mpesa("key", "secret")
+    m.getConfig().setBaseUrl("http://127.0.0.1:${server.port()}/").setResultUrl("https://shop.test/r").setQueueTimeoutUrl("https://shop.test/t")
+    m.setStoreFile("tests/wire_redirect/").setBusinessCode("174379").setPassKey("passkey").setSecurityCredential("CRED")
+    try {
+        let refused = false
+        try { m.businessToCustomer().setInitiatorName("api").setAmount(100).setPhoneNumber("0712345678").paymentRequest() } catch (_e: MpesaException) { refused = true }
+        assert(refused, "a token answered with a redirect is refused")
+        tokenMoved[0] = false
+        let status = 0
+        try { m.businessToCustomer().setInitiatorName("api").setAmount(100).setPhoneNumber("0712345678").paymentRequest() } catch (e: MpesaException) { status = e.status }
+        assertEq(status, 307)
+        assertEq(seen.join("|"), "oauth moved|oauth|b2c moved")
+    } finally { server.stop(); elsewhere.stop(); Dir.removeAll("tests/wire_redirect") }
+}
+
 test "money out: each request carries what the PHP SDK's does" {
     let m = ready()
     let common = "SecurityCredential CommandID Amount PartyA PartyB Remarks QueueTimeOutURL ResultURL"
