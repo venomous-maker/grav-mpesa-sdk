@@ -6,6 +6,12 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- Needs grav 1.24.0-beta.8 or later: the fixed values (`KRA_SHORTCODE`, `MIN_AMOUNT`, ...)
+  are `static const`. They are read as before.
+- Tests: the SDK over real connections, to a server on this machine (signing in, a refused
+  token replaced once, a payout that times out sent once and reported `uncertain`); a
+  request that no fake answers is refused, so no test can reach Safaricom.
+
 ## 0.8.0 (2026-12-24)
 
 ### Changed
