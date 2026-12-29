@@ -6,6 +6,14 @@ compiler versions it builds with.
 
 ## Unreleased
 
+- **The security credential is encrypted by OpenSSL**, through std's `CryptoKey`, in place of
+  code of the SDK's own that read the certificate and did the RSA. What `setCertificate`
+  takes is the same: a certificate or a public key, as PEM text or a file's path.
+- The errors for a certificate say more: that its key is not an RSA one, or why it cannot be read.
+- Removed `RsaPublicKey`, `DerReader` and `DerElement`, which only that code used: std's
+  `CryptoKey.fromCertificate(pem)` and `encrypt(data, "pkcs1")` do it.
+- Needs grav 1.25.0 or later.
+
 ## 0.9.0 (2026-12-29)
 
 - **Redirects are no longer followed** when signing in or calling an API. A redirect would
