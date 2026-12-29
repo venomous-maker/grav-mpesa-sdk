@@ -295,6 +295,34 @@ test "the security credential decrypts with the certificate's key" {
     assertEq(Str.trim(sh.output), "Safaricom999!*!")
 }
 
+test "certificates: every form that is taken, and what is refused" {
+    let made = Process.run("cd tests && openssl req -x509 -newkey rsa:2048 -nodes -keyout form-key.pem -out form-cert.pem -days 1 -subj /CN=form 2>/dev/null && " +
+                           "openssl x509 -in form-cert.pem -pubkey -noout > form-pub.pem && " +
+                           "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout form-ec-key.pem -out form-ec.pem -days 1 -subj /CN=ec 2>/dev/null")
+    assert(made.ok(), made.output)
+    let key = CryptoKey.fromPem(new File("tests/form-key.pem").read())
+    let ec = new File("tests/form-ec.pem").read()
+    let certs = [new File("tests/form-cert.pem").read(), new File("tests/form-pub.pem").read()]
+    Process.run("rm -f tests/form-key.pem tests/form-cert.pem tests/form-pub.pem tests/form-ec.pem tests/form-ec-key.pem")
+    let opened = fn(pem: string, password: string) -> string {
+        let c = new MpesaConfig("k", "s").setSecurityCredential(password, pem).getSecurityCredential()
+        return key.decrypt(Base64.decodeBytes(c), "pkcs1").toString()
+    }
+    for (pem in certs) {
+        assertEq(opened(pem, "Safaricom999!*!"), "Safaricom999!*!")
+        // pasted into a program or a settings file: indented, CRLF, blank lines, text around it
+        for (form in ["    " + Str.replace(pem, "\n", "\n    "), Str.replace(pem, "\n", "\r\n"), Str.replace(pem, "\n", "\n\n"), "Bag Attributes\n  CN: x\n" + pem + "\nmore\n"]) {
+            assertEq(opened(form, "pässword ✓"), "pässword ✓")
+        }
+    }
+    let longest = Str.repeat("p", 245)
+    assertEq(opened(certs[0], longest), longest)
+    assertEq(refused(fn() { opened(certs[0], longest + "p") }), "The password is too long for this certificate")
+    assertEq(refused(fn() { new MpesaConfig("k", "s").setCertificate("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n") }), "Give Safaricom's certificate as PEM text")
+    assertEq(refused(fn() { new MpesaConfig("k", "s").setCertificate(ec) }), "The certificate has no RSA key")
+    assert(Str.startsWith(refused(fn() { new MpesaConfig("k", "s").setCertificate(certs[0][0..400] + "\n-----END CERTIFICATE-----\n") }), "The certificate cannot be read"))
+}
+
 test "callbacks" {
     let s = StkCallback.parse(Json.parse("{\"Body\":{\"stkCallback\":{\"MerchantRequestID\":\"m\",\"CheckoutRequestID\":\"ws\",\"ResultCode\":0,\"ResultDesc\":\"ok\",\"CallbackMetadata\":{\"Item\":[{\"Name\":\"Amount\",\"Value\":100.00},{\"Name\":\"MpesaReceiptNumber\",\"Value\":\"QK1\"},{\"Name\":\"Balance\"},{\"Name\":\"PhoneNumber\",\"Value\":254712345678}]}}}}"))
     assert(s.paid())
