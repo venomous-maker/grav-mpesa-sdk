@@ -1,2 +1,2 @@
 # grav.lock: exact commits of the installed dependencies (generated; commit this file)
-apogee-http-client = { source = "github.com/venomous-maker/apogee-http-client", version = "v0.4.0", commit = "8c318b7dfacb62d2d102ff6e40f17ae8e9925397" }
+apogee-http-client = { source = "github.com/venomous-maker/apogee-http-client", version = "v0.4.1", commit = "475931f0449c09d163436da18652b3a6ba7a9a1e" }
