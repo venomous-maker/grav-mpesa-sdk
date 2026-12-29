@@ -6,6 +6,8 @@ compiler versions it builds with.
 
 ## Unreleased
 
+## 0.10.0 (2026-12-29)
+
 - **The security credential is encrypted by OpenSSL**, through std's `CryptoKey`, in place of
   code of the SDK's own that read the certificate and did the RSA. What `setCertificate`
   takes is the same: a certificate or a public key, as PEM text or a file's path.
