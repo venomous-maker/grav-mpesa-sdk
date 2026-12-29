@@ -87,7 +87,7 @@ namespace mpesa {
                 if (!f.exists()) { throw new MpesaArgumentException("Unable to read certificate file: " + c); }
                 c = f.read();
             }
-            RsaPublicKey.fromPem(c);                      // (refuses what is not one)
+            SecurityCredential.keyOf(c);                  // (refuses what is not one)
             self.certificate = c;
             return self;
         }
